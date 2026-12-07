@@ -43,6 +43,9 @@ class BlogPost(models.Model):
     def __str__(self):
         return self.title
 
+    class Meta:
+        ordering = ['-date_published']
+
 
 class ContactMessage(models.Model):
     name = models.CharField(max_length=100)

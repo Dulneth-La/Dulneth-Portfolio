@@ -77,16 +77,24 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
+#
+# When MONGODB_URI is present (production / MongoDB Atlas) we use
+# `django-mongodb-backend`, which is a genuine Django database backend rather
+# than an ORM shim. That means django.contrib.auth, sessions, the admin and
+# this project's custom dashboard all keep working unchanged -- only the
+# storage engine swaps out.
+#
+# With no MONGODB_URI (local development) we fall back to SQLite so the site
+# runs with zero external setup.
 
-if os.getenv('DB_HOST'):
+MONGODB_URI = os.getenv('MONGODB_URI', '').strip()
+
+if MONGODB_URI:
     DATABASES = {
         'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.getenv('DB_NAME', 'dulneth_portfolio'),
-            'USER': os.getenv('DB_USER', ''),
-            'PASSWORD': os.getenv('DB_PASSWORD', ''),
-            'HOST': os.getenv('DB_HOST', 'localhost'),
-            'PORT': os.getenv('DB_PORT', '5432'),
+            'ENGINE': 'django_mongodb_backend',
+            'HOST': MONGODB_URI,
+            'NAME': os.getenv('MONGODB_DB_NAME', 'dulneth_portfolio'),
         }
     }
 else:
@@ -151,3 +159,36 @@ EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
 
 LOGIN_URL = 'dashboard_login'
+
+
+# ---------------------------------------------------------------------------
+# Deployment hardening
+# ---------------------------------------------------------------------------
+# Render terminates TLS in front of the app, so Django only ever sees plain
+# HTTP unless we tell it to trust the proxy. Render sets the RENDER env var
+# automatically, which means none of this can affect local development.
+
+IS_BEHIND_PROXY = os.getenv('RENDER', '').lower() in ('true', '1', 'yes')
+
+if IS_BEHIND_PROXY:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+
+# Opt-in: only enable if you want Django to force-upgrade every plain HTTP
+# request. Left off by default so a misconfigured proxy can never wedge the
+# deploy behind an infinite redirect loop.
+if os.getenv('ENABLE_SSL_REDIRECT', 'False') == 'True' and IS_BEHIND_PROXY:
+    SECURE_SSL_REDIRECT = True
+
+# Needed for the contact form once a custom domain points at the app.
+_csrf_origins = os.getenv('CSRF_TRUSTED_ORIGINS', '').strip()
+if _csrf_origins:
+    CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_origins.split(',') if o.strip()]
+
+# Baseline hardening -- appropriate defaults for a security-focused portfolio.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+SECURE_REFERRER_POLICY = 'same-origin'

@@ -1,48 +1,143 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>{% block title %}Dulneth Lahiru | Cybersecurity{% endblock %}</title>
+    <title>{% block title %}Dulneth Lahiru — Cybersecurity Graduate{% endblock %}</title>
+    <meta name="description" content="{% block meta_desc %}Portfolio of Dulneth Lahiru, a Computer Science graduate specialising in cybersecurity — web application security, digital forensics, penetration testing and security research.{% endblock %}">
+    <meta name="author" content="Dulneth Lahiru">
+    <meta name="theme-color" content="#04050a">
 
-    {% load static %}
+    {# Open Graph / social sharing #}
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{% block og_title %}Dulneth Lahiru — Cybersecurity Graduate{% endblock %}">
+    <meta property="og:description" content="{% block og_desc %}Cybersecurity graduate specialising in web application security, digital forensics and penetration testing.{% endblock %}">
+    <meta property="og:site_name" content="Dulneth Lahiru">
+
+    {# Inline SVG favicon — no external asset needed #}
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c8ff4d'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='19' font-weight='bold' fill='%2304050a' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+
+    {# Enable JS-gated animations before first paint (avoids a flash of hidden content) #}
+    <script>document.documentElement.classList.add('js');</script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
 </head>
 
 <body>
 
-    <header>
-        <nav>
-            <a href="/" class="logo">Dulneth<span>.</span></a>
+    <a href="#main" class="skip-link">Skip to content</a>
 
-            <div class="nav-links">
-                <a href="/">Home(~/)</a>
-                <a href="/about/">Whoami</a>
-                <a href="/projects/">Projects</a>
-                <a href="/blog/">Blog</a>
-                <a href="/contact/">Contact</a>
+    {# Fixed canvas: grid + ambient glow #}
+    <div class="backdrop" aria-hidden="true">
+        <div class="backdrop__grid"></div>
+        <div class="backdrop__glow backdrop__glow--a"></div>
+        <div class="backdrop__glow backdrop__glow--b"></div>
+        <div class="backdrop__glow backdrop__glow--c"></div>
+        <div class="backdrop__scan"></div>
+    </div>
+
+
+    <header class="site-header" id="site-header">
+        <div class="container nav">
+
+            <a href="{% url 'home' %}" class="nav__brand">
+                <span class="nav__mark" aria-hidden="true">D</span>
+                <span>Dulneth<em>.</em></span>
+            </a>
+
+            <nav class="nav__links" aria-label="Primary">
+                <a href="{% url 'home' %}" class="nav__link{% if request.resolver_match.url_name == 'home' %} is-active{% endif %}">~/home</a>
+                <a href="{% url 'about' %}" class="nav__link{% if request.resolver_match.url_name == 'about' %} is-active{% endif %}">whoami</a>
+                <a href="{% url 'projects' %}" class="nav__link{% if request.resolver_match.url_name == 'projects' %} is-active{% endif %}">projects</a>
+                <a href="{% url 'blog_list' %}" class="nav__link{% if 'blog' in request.path %} is-active{% endif %}">blog</a>
+            </nav>
+
+            <div class="nav__right">
+                <a href="{% url 'contact' %}" class="btn btn--primary nav__cta">Get in touch</a>
+
+                <button class="nav__toggle" id="nav-toggle" aria-label="Toggle menu" aria-expanded="false" aria-controls="nav-mobile">
+                    <span></span><span></span><span></span>
+                </button>
             </div>
-        </nav>
+
+        </div>
+
+        <div class="site-header__progress" id="scroll-progress" aria-hidden="true"></div>
     </header>
 
+    {# Mobile menu #}
+    <div class="nav__mobile" id="nav-mobile">
+        <a href="{% url 'home' %}" class="{% if request.resolver_match.url_name == 'home' %}is-active{% endif %}">~/home <span>01</span></a>
+        <a href="{% url 'about' %}" class="{% if request.resolver_match.url_name == 'about' %}is-active{% endif %}">whoami <span>02</span></a>
+        <a href="{% url 'projects' %}" class="{% if request.resolver_match.url_name == 'projects' %}is-active{% endif %}">projects <span>03</span></a>
+        <a href="{% url 'blog_list' %}" class="{% if 'blog' in request.path %}is-active{% endif %}">blog <span>04</span></a>
+        <a href="{% url 'contact' %}" class="{% if request.resolver_match.url_name == 'contact' %}is-active{% endif %}">contact <span>05</span></a>
+    </div>
 
-    <main>
-        {% block content %}
-        {% endblock %}
+
+    <main id="main">
+        {% block content %}{% endblock %}
     </main>
 
 
-    <footer>
-        <p>&copy; 2026 Dulneth Lahiru. All rights reserved.</p>
+    <footer class="site-footer">
+        <div class="container">
+
+            <div class="footer__top">
+
+                <div class="footer__brand">
+                    <p class="footer__brand-name">Dulneth Lahiru<em>.</em></p>
+                    <p class="footer__blurb">
+                        Computer Science graduate specialising in cybersecurity.
+                        Building a safer digital world, one system at a time.
+                    </p>
+                    <span class="pill pill--live footer__status">
+                        <span class="pill__dot" aria-hidden="true"></span>
+                        Available for work
+                    </span>
+                </div>
+
+                <div class="footer__col">
+                    <h4>Sitemap</h4>
+                    <ul>
+                        <li><a href="{% url 'home' %}">Home</a></li>
+                        <li><a href="{% url 'about' %}">Whoami</a></li>
+                        <li><a href="{% url 'projects' %}">Projects</a></li>
+                        <li><a href="{% url 'blog_list' %}">Blog</a></li>
+                        <li><a href="{% url 'contact' %}">Contact</a></li>
+                    </ul>
+                </div>
+
+                <div class="footer__col">
+                    <h4>Elsewhere</h4>
+                    <ul>
+                        <li><a href="https://github.com/Dulneth-La" target="_blank" rel="noopener">GitHub</a></li>
+                        <li><a href="https://linkedin.com/in/dulneth-lahiru/" target="_blank" rel="noopener">LinkedIn</a></li>
+                        <li><a href="mailto:dulnethlahiru320@gmail.com">Email</a></li>
+                        <li><a href="{% url 'dashboard_login' %}">Dashboard</a></li>
+                    </ul>
+                </div>
+
+            </div>
+
+            <div class="footer__bottom">
+                <p>&copy; {% now "Y" %} Dulneth Lahiru. All rights reserved.</p>
+                <p>
+                    <span class="mono">Django</span> · <span class="mono">MongoDB</span> ·
+                    <span class="mono">Render</span>
+                </p>
+            </div>
+
+        </div>
     </footer>
 
-<script src="{% static 'js/script.js' %}"></script>
+    <script src="{% static 'js/script.js' %}"></script>
 
 </body>
 </html>

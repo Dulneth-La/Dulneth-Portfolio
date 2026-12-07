@@ -1,24 +1,44 @@
 {% extends 'base.html' %}
 
-{% block title %}
-About | Dulneth Lahiru
-{% endblock %}
+{% block title %}Whoami — Dulneth Lahiru{% endblock %}
 
 {% block content %}
 
-<section class="section-page">
+{# ===================================================================== #}
+{# PAGE HEADER                                                           #}
+{# ===================================================================== #}
+<section class="page-head">
+    <div class="container">
+        <p class="eyebrow">01 / About</p>
+        <h1 class="page-head__title">Who<span class="accent">ami</span></h1>
+        <p class="page-head__desc">
+            A Computer Science graduate who genuinely enjoys taking systems apart —
+            then putting them back together stronger.
+        </p>
+        <div class="page-head__bar">
+            <span class="pill pill--live">
+                <span class="pill__dot" aria-hidden="true"></span>
+                Available for opportunities
+            </span>
+            <span class="pill mono">Edith Cowan University</span>
+        </div>
+    </div>
+</section>
 
-    <p class="section-label">ABOUT</p>
 
-    <h1>Whoami</h1>
+{# ===================================================================== #}
+{# BODY + SKILLS                                                         #}
+{# ===================================================================== #}
+<section class="section">
+    <div class="container about-grid">
 
-    <div class="about-content">
-
-        <div class="about-intro">
-            <h2>Building a safer digital world, one system at a time.</h2>
+        <div class="prose reveal">
+            <p class="lead">
+                Building a safer digital world, one system at a time.
+            </p>
 
             <p>
-                I am a <strong>Computer Science graduate</strong> specializing in Cybersecurity
+                I am a <strong>Computer Science graduate</strong> specialising in Cybersecurity
                 from Edith Cowan University. My passion lies in understanding how systems work
                 and how they can be protected from threats.
             </p>
@@ -35,52 +55,203 @@ About | Dulneth Lahiru
                 working on personal projects, and staying up to date with the latest
                 vulnerability research and exploit techniques.
             </p>
-        </div>
 
-        <div class="skills-section">
-            <h3>Skills & Technologies</h3>
+            <h3>// How I work</h3>
+            <ul>
+                <li><strong>Evidence over assumptions.</strong> Every finding traces back to something reproducible.</li>
+                <li><strong>Report the fix, not just the flaw.</strong> A vulnerability without remediation is only half a job.</li>
+                <li><strong>Document as I go.</strong> Most of my writeups start as notes I took mid-exploit.</li>
+                <li><strong>Stay current.</strong> New CVEs, new techniques, new tooling — the field doesn't wait.</li>
+            </ul>
 
-            <div class="skills-grid">
-                <div class="skill-card">
-                    <div class="skill-card-icon">&#x1f6e1;</div>
-                    <h4>Security Tools</h4>
-                    <p>Burp Suite, Nmap, Wireshark, Metasploit</p>
-                </div>
+            <h3>// Currently</h3>
+            <p>
+                Writing up CTF walkthroughs and university lab reports, sharpening my
+                offensive tooling, and looking for a first role where I can contribute
+                to a real security team.
+            </p>
 
-                <div class="skill-card">
-                    <div class="skill-card-icon">&#x1f4bb;</div>
-                    <h4>Programming</h4>
-                    <p>Python, JavaScript, Bash, SQL</p>
-                </div>
-
-                <div class="skill-card">
-                    <div class="skill-card-icon">&#x2601;</div>
-                    <h4>Cloud & Infra</h4>
-                    <p>AWS, Linux, Docker, Networking</p>
-                </div>
-
-                <div class="skill-card">
-                    <div class="skill-card-icon">&#x1f50d;</div>
-                    <h4>Forensics & IR</h4>
-                    <p>Disk Analysis, Memory Forensics, Log Analysis</p>
-                </div>
-
-                <div class="skill-card">
-                    <div class="skill-card-icon">&#x1f310;</div>
-                    <h4>Web Security</h4>
-                    <p>OWASP Top 10, XSS, SQLi, CSRF</p>
-                </div>
-
-                <div class="skill-card">
-                    <div class="skill-card-icon">&#x2699;</div>
-                    <h4>Frameworks</h4>
-                    <p>Django, Flask, React, Git</p>
-                </div>
+            <div class="hero__actions" style="margin-top:34px">
+                <a href="{% url 'projects' %}" class="btn btn--primary">
+                    View projects
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </a>
+                <a href="{% url 'contact' %}" class="btn btn--ghost">Get in touch</a>
             </div>
         </div>
 
-    </div>
+        <div class="skill-groups reveal" data-delay="2">
+            <p class="col-label">Skills &amp; technologies</p>
 
+            <div class="skill-group">
+                <div class="skill-group__head">
+                    <span class="skill-group__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    </span>
+                    <span class="skill-group__name">Security Tools</span>
+                </div>
+                <div class="skill-group__bar"><i style="width:92%"></i></div>
+                <div class="skill-group__items">
+                    <span class="tag">Burp Suite</span>
+                    <span class="tag">Nmap</span>
+                    <span class="tag">Wireshark</span>
+                    <span class="tag">Metasploit</span>
+                </div>
+            </div>
+
+            <div class="skill-group">
+                <div class="skill-group__head">
+                    <span class="skill-group__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                    </span>
+                    <span class="skill-group__name">Programming</span>
+                </div>
+                <div class="skill-group__bar"><i style="width:85%"></i></div>
+                <div class="skill-group__items">
+                    <span class="tag">Python</span>
+                    <span class="tag">JavaScript</span>
+                    <span class="tag">Bash</span>
+                    <span class="tag">SQL</span>
+                </div>
+            </div>
+
+            <div class="skill-group">
+                <div class="skill-group__head">
+                    <span class="skill-group__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+                    </span>
+                    <span class="skill-group__name">Cloud &amp; Infra</span>
+                </div>
+                <div class="skill-group__bar"><i style="width:78%"></i></div>
+                <div class="skill-group__items">
+                    <span class="tag">AWS</span>
+                    <span class="tag">Linux</span>
+                    <span class="tag">Docker</span>
+                    <span class="tag">Networking</span>
+                </div>
+            </div>
+
+            <div class="skill-group">
+                <div class="skill-group__head">
+                    <span class="skill-group__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    </span>
+                    <span class="skill-group__name">Forensics &amp; IR</span>
+                </div>
+                <div class="skill-group__bar"><i style="width:80%"></i></div>
+                <div class="skill-group__items">
+                    <span class="tag">Disk Analysis</span>
+                    <span class="tag">Memory Forensics</span>
+                    <span class="tag">Log Analysis</span>
+                </div>
+            </div>
+
+            <div class="skill-group">
+                <div class="skill-group__head">
+                    <span class="skill-group__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    </span>
+                    <span class="skill-group__name">Web Security</span>
+                </div>
+                <div class="skill-group__bar"><i style="width:90%"></i></div>
+                <div class="skill-group__items">
+                    <span class="tag">OWASP Top 10</span>
+                    <span class="tag">XSS</span>
+                    <span class="tag">SQLi</span>
+                    <span class="tag">CSRF</span>
+                </div>
+            </div>
+
+            <div class="skill-group">
+                <div class="skill-group__head">
+                    <span class="skill-group__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    </span>
+                    <span class="skill-group__name">Frameworks</span>
+                </div>
+                <div class="skill-group__bar"><i style="width:75%"></i></div>
+                <div class="skill-group__items">
+                    <span class="tag">Django</span>
+                    <span class="tag">Flask</span>
+                    <span class="tag">React</span>
+                    <span class="tag">Git</span>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</section>
+
+
+{# ===================================================================== #}
+{# TIMELINE                                                              #}
+{# ===================================================================== #}
+<section class="section">
+    <div class="container">
+
+        <div class="section-head reveal">
+            <div class="section-head__main">
+                <p class="eyebrow">02 / Trajectory</p>
+                <h2 class="section-head__title">Path so far</h2>
+                <!-- EDIT: swap these entries for your real dates and milestones. -->
+            </div>
+        </div>
+
+        <div class="timeline reveal">
+
+            <div class="tl-item">
+                <p class="tl-item__time">2023 — 2026</p>
+                <h3 class="tl-item__title">BSc Computer Science — Cybersecurity</h3>
+                <p class="tl-item__desc">
+                    Edith Cowan University. Networking, secure development, digital
+                    forensics, penetration testing and security operations.
+                </p>
+            </div>
+
+            <div class="tl-item">
+                <p class="tl-item__time">Ongoing</p>
+                <h3 class="tl-item__title">CTFs &amp; Lab Machines</h3>
+                <p class="tl-item__desc">
+                    Regular practice across web, forensics and privilege-escalation
+                    challenges — every machine becomes a published writeup.
+                </p>
+            </div>
+
+            <div class="tl-item">
+                <p class="tl-item__time">2026 →</p>
+                <h3 class="tl-item__title">Open to opportunities</h3>
+                <p class="tl-item__desc">
+                    Looking for a first role in SOC analysis, penetration testing or
+                    application security.
+                </p>
+            </div>
+
+        </div>
+    </div>
+</section>
+
+
+{# ===================================================================== #}
+{# CTA                                                                   #}
+{# ===================================================================== #}
+<section class="section section--tight">
+    <div class="container">
+        <div class="cta reveal">
+            <p class="eyebrow eyebrow--plain" style="justify-content:center">Next step</p>
+            <h2 class="cta__title">Let's build something defensible.</h2>
+            <p class="cta__desc">
+                Whether it's a role, a collaboration or just a question about a writeup —
+                my inbox is open.
+            </p>
+            <div class="cta__actions">
+                <a href="{% url 'contact' %}" class="btn btn--primary btn--lg">
+                    Get in touch
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </a>
+                <a href="{% url 'blog_list' %}" class="btn btn--ghost btn--lg">Read the blog</a>
+            </div>
+        </div>
+    </div>
 </section>
 
 {% endblock %}

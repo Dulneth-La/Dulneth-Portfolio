@@ -1,0 +1,73 @@
+{% extends 'dashboard/base.html' %}
+
+{% block dash_title %}Messages{% endblock %}
+{% block dash_heading %}Messages{% endblock %}
+
+{% block dash_content %}
+
+<div class="dash-toolbar">
+    <p class="dash-count">
+        {{ messages|length }} message{{ messages|length|pluralize }}
+        {% if unread_count %} · <span class="accent">{{ unread_count }} unread</span>{% endif %}
+    </p>
+    <a href="{% url 'contact' %}" class="btn btn--ghost btn--sm" target="_blank" rel="noopener">
+        View contact page
+    </a>
+</div>
+
+{% if messages %}
+
+<div class="stack">
+
+    {% for message in messages %}
+    <article class="dash-section" style="margin-bottom:0;{% if not message.is_read %}border-color:var(--line-lime){% endif %}">
+
+        <div class="dash-section__head">
+            <div style="min-width:0">
+                <p style="display:flex;align-items:center;gap:11px;flex-wrap:wrap">
+                    {% if not message.is_read %}
+                        <span class="pill__dot" aria-hidden="true"></span>
+                    {% endif %}
+                    <strong style="font-family:var(--f-display);font-size:16px;letter-spacing:-0.02em">
+                        {{ message.subject }}
+                    </strong>
+                    <span class="badge badge--flat">{{ message.name }}</span>
+                </p>
+                <p class="dash-count" style="margin-top:7px;text-transform:none;letter-spacing:0.03em">
+                    {{ message.email }} · {{ message.date_sent|date:"M d, Y H:i" }}
+                </p>
+            </div>
+
+            <div style="display:flex;gap:16px;flex-wrap:wrap">
+                <form method="POST" action="{% url 'dashboard_message_read' message.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="dash-link dash-link--muted">
+                        {% if message.is_read %}Mark unread{% else %}Mark read{% endif %}
+                    </button>
+                </form>
+                <a href="{% url 'dashboard_message_delete' message.pk %}" class="dash-link dash-link--danger">Delete</a>
+                <a href="mailto:{{ message.email }}?subject=Re:%20{{ message.subject|urlencode }}"
+                   class="dash-link">Reply →</a>
+            </div>
+        </div>
+
+        <div style="padding:20px 24px">
+            <p style="color:var(--tx-2);font-size:15px;line-height:1.75;white-space:pre-wrap">{{ message.message }}</p>
+        </div>
+
+    </article>
+    {% endfor %}
+
+</div>
+
+{% else %}
+
+<p class="dash-empty">
+    No messages yet. Head to the
+    <a href="{% url 'contact' %}" target="_blank" rel="noopener">contact page</a>
+    to send yourself one and test the form.
+</p>
+
+{% endif %}
+
+{% endblock %}

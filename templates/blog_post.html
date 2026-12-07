@@ -1,82 +1,117 @@
 {% extends 'base.html' %}
 
-{% block title %}
-{{ post.title }} | Dulneth Lahiru
-{% endblock %}
+{% block title %}{{ post.title }} — Dulneth Lahiru{% endblock %}
+{% block meta_desc %}{{ post.summary }}{% endblock %}
 
 {% block content %}
 
-<article class="blog-article">
+<article class="article">
+    <div class="container">
 
-    <div class="blog-article-header">
-        <a href="/blog/" class="blog-back">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-            Back to Blog
+        <a href="{% url 'blog_list' %}" class="article__back">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            Back to blog
         </a>
 
-        <div class="blog-article-meta">
-            <span class="blog-category blog-category-{{ post.category|lower }}">{{ post.category }}</span>
-            {% if post.difficulty %}
-                <span class="blog-difficulty blog-diff-{{ post.difficulty|lower }}">{{ post.difficulty }}</span>
-            {% endif %}
-            <span class="blog-article-date">{{ post.date_published|date:"M d, Y" }}</span>
+        <header class="article__head">
+            <div class="article__badges">
+                <span class="badge badge--{{ post.category|lower }}">{{ post.category }}</span>
+                {% if post.difficulty %}
+                    <span class="badge badge--{{ post.difficulty|lower }}">{{ post.difficulty }}</span>
+                {% endif %}
+            </div>
+
+            <h1 class="article__title">{{ post.title }}</h1>
+
+            <div class="article__meta">
+                <span>{{ post.date_published|date:"M d, Y" }}</span>
+                <span>{{ post.summary|wordcount }} words</span>
+                <span>Dulneth Lahiru</span>
+            </div>
+        </header>
+
+        <div class="md" id="blog-content">
+            {{ content_html }}
         </div>
 
-        <h1 class="blog-article-title">{{ post.title }}</h1>
-    </div>
+        <footer class="cta" style="margin-top:clamp(46px,7vw,76px);text-align:left">
+            <p class="eyebrow">End of writeup</p>
+            <h2 class="cta__title" style="margin-left:0;max-width:22ch">Found this useful?</h2>
+            <p class="cta__desc" style="margin-left:0">
+                I publish walkthroughs as I solve them. If you're working on something
+                similar, or want to compare notes — get in touch.
+            </p>
+            <div class="cta__actions" style="justify-content:flex-start">
+                <a href="{% url 'blog_list' %}" class="btn btn--primary">
+                    More writeups
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </a>
+                <a href="{% url 'contact' %}" class="btn btn--ghost">Contact</a>
+            </div>
+        </footer>
 
-    <div class="blog-article-content" id="blog-content">
-        {{ content_html }}
     </div>
-
 </article>
 
+{# Fold h2-delimited walkthrough sections into a numbered accordion. #}
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    const content = document.getElementById('blog-content');
+(function () {
+    'use strict';
+
+    var content = document.getElementById('blog-content');
     if (!content) return;
 
-    const h2s = content.querySelectorAll('h2');
-    if (h2s.length === 0) return;
+    // A single section makes a pointless accordion — leave it as plain prose.
+    var h2s = content.querySelectorAll(':scope > h2');
+    if (h2s.length < 2) return;
 
     content.classList.add('has-steps');
 
-    let stepNum = 0;
-    h2s.forEach(function(h2) {
-        stepNum++;
-        var section = document.createElement('div');
-        section.className = 'step-section' + (stepNum === 1 ? ' open' : '');
+    var CHEVRON =
+        '<svg class="step__chev" width="17" height="17" viewBox="0 0 24 24" fill="none" ' +
+        'stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" ' +
+        'aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/>' +
+        '<line x1="5" y1="12" x2="19" y2="12"/></svg>';
 
-        var header = document.createElement('div');
-        header.className = 'step-header';
-        header.innerHTML =
-            '<span class="step-number">' + stepNum + '</span>' +
-            '<span class="step-title">' + h2.textContent + '</span>' +
-            '<span class="step-toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>';
+    Array.prototype.forEach.call(h2s, function (h2, i) {
+        var section = document.createElement('div');
+        section.className = 'step' + (i === 0 ? ' open' : '');
+
+        var head = document.createElement('button');
+        head.type = 'button';
+        head.className = 'step__head';
+        head.setAttribute('aria-expanded', i === 0 ? 'true' : 'false');
+        head.innerHTML =
+            '<span class="step__num">' + (i + 1) + '</span>' +
+            '<span class="step__title"></span>' +
+            CHEVRON;
+        head.querySelector('.step__title').textContent = h2.textContent;
 
         var body = document.createElement('div');
-        body.className = 'step-body';
-        var bodyInner = document.createElement('div');
-        bodyInner.className = 'step-body-inner';
+        body.className = 'step__body';
+        var inner = document.createElement('div');
+        inner.className = 'step__body-inner';
 
+        // Move everything between this h2 and the next one into the body.
         var sibling = h2.nextElementSibling;
         while (sibling && sibling.tagName !== 'H2') {
             var next = sibling.nextElementSibling;
-            bodyInner.appendChild(sibling);
+            inner.appendChild(sibling);
             sibling = next;
         }
 
         h2.remove();
-        body.appendChild(bodyInner);
-        section.appendChild(header);
+        body.appendChild(inner);
+        section.appendChild(head);
         section.appendChild(body);
         content.appendChild(section);
 
-        header.addEventListener('click', function() {
-            section.classList.toggle('open');
+        head.addEventListener('click', function () {
+            var open = section.classList.toggle('open');
+            head.setAttribute('aria-expanded', open ? 'true' : 'false');
         });
     });
-});
+})();
 </script>
 
 {% endblock %}

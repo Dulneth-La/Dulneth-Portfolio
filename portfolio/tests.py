@@ -1,3 +1,193 @@
-from django.test import TestCase
+"""Smoke test: render every public + dashboard route through Django's test client.
 
-# Create your tests here.
+Run directly:  python portfolio/tests.py
+
+Everything this script creates is deleted again in the ``finally`` block, so the
+development database is left exactly as it was found.
+"""
+import os
+import sys
+import traceback
+
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+
+import django
+django.setup()
+
+from django.test import Client
+from django.conf import settings
+from django.contrib.auth.models import User
+from portfolio.models import Project, BlogPost, ContactMessage
+
+# Django's test client sends Host: testserver, which must be allowlisted.
+settings.ALLOWED_HOSTS = list(settings.ALLOWED_HOSTS) + ['testserver']
+
+client = Client()
+CREATED = []          # objects to delete afterwards
+failures = []
+passed = 0
+
+
+def track(obj):
+    CREATED.append(obj)
+    return obj
+
+
+def run(method, path, expect_status=None, authenticated=False):
+    global passed
+    try:
+        resp = getattr(client, method.lower())(path)
+        status = resp.status_code
+        expected = expect_status or (404 if 'nonexistent-404' in path else 200)
+        _ = resp.content.decode('utf-8', 'replace')   # forces template rendering
+
+        if status != expected:
+            failures.append(f'{method} {path} -> {status} (expected {expected})')
+            print(f'  FAIL {method:4} {path:45} -> {status}')
+        else:
+            passed += 1
+            print(f'  ok   {method:4} {path:45} -> {status}')
+    except Exception:
+        failures.append(f'{method} {path} -> EXCEPTION')
+        print(f'  ERR  {method:4} {path:45}')
+        traceback.print_exc()
+
+
+try:
+    # ---------------------------------------------------------------- seed
+    proj, made = Project.objects.get_or_create(
+        title='__smoke_test_project__',
+        defaults=dict(
+            description='Temporary project created by the smoke test.',
+            technologies='Python, Django',
+            github_url='https://github.com/Dulneth-La',
+            featured=True,
+        ),
+    )
+    if made:
+        track(proj)
+
+    post, made = BlogPost.objects.get_or_create(
+        slug='__smoke-test-writeup__',
+        defaults=dict(
+            title='__Smoke Test Writeup__',
+            category='CTF',
+            difficulty='Easy',
+            summary='Temporary writeup created by the smoke test.',
+            content=(
+                '# Intro\n\nSome intro.\n\n'
+                '## Step One\n\nBody one.\n\n'
+                '## Step Two\n\nBody two.\n\n'
+                '```python\nprint("hi")\n```\n\n'
+                '| a | b |\n|---|---|\n| 1 | 2 |\n'
+            ),
+        ),
+    )
+    if made:
+        track(post)
+
+    user, made = User.objects.get_or_create(
+        username='__smoke_test_user__',
+        defaults=dict(is_staff=True, is_superuser=True),
+    )
+    if made:
+        user.set_password('smoketest-pass-123')
+        user.save()
+        track(user)
+
+    # ------------------------------------------------------------ public
+    print('\n--- public routes ---')
+    for path in [
+        '/', '/about/', '/projects/',
+        '/blog/', '/blog/?category=CTF', '/blog/?category=Lab',
+        '/blog/?category=bogus', f'/blog/{post.slug}/',
+        '/contact/', '/dashboard/login/',
+    ]:
+        run('GET', path)
+
+    run('GET', '/nonexistent-404/', expect_status=404)
+
+    # ------------------------------------------------- dashboard (logged out)
+    print('\n--- dashboard routes (logged out -> redirect to login) ---')
+    dash_paths = [
+        '/dashboard/',
+        '/dashboard/projects/', '/dashboard/projects/new/',
+        f'/dashboard/projects/{proj.pk}/edit/', f'/dashboard/projects/{proj.pk}/delete/',
+        '/dashboard/blog/', '/dashboard/blog/new/',
+        f'/dashboard/blog/{post.pk}/edit/', f'/dashboard/blog/{post.pk}/delete/',
+        '/dashboard/messages/', '/dashboard/messages/999999/delete/',
+    ]
+    for path in dash_paths:
+        resp = client.get(path)
+        loc = resp.get('Location', '')
+        if resp.status_code == 302 and '/dashboard/login/' in loc:
+            passed += 1
+            print(f'  ok   GET  {path:45} -> 302 login')
+        else:
+            failures.append(f'GET {path} -> {resp.status_code} (expected 302 to login)')
+            print(f'  FAIL GET  {path:45} -> {resp.status_code}')
+
+    # --------------------------------------------------- dashboard (logged in)
+    print('\n--- dashboard routes (authenticated) ---')
+    if client.login(username=user.username, password='smoketest-pass-123'):
+        passed += 1
+        print('  ok   login')
+    else:
+        failures.append('dashboard login failed')
+        print('  FAIL dashboard login')
+
+    for path in dash_paths:
+        if '/delete/' in path and '999999' not in path:
+            run('GET', path, expect_status=200)   # confirmation page renders
+        elif '999999' in path:
+            run('GET', path, expect_status=404)   # unknown message -> 404
+        else:
+            run('GET', path)
+
+    # -------------------------------------------------------------- POSTs
+    print('\n--- POST: contact form ---')
+    resp = client.post('/contact/', {
+        'name': 'Smoke Test',
+        'email': 'smoke@example.com',
+        'subject': 'Hello from the smoke test',
+        'message': 'Testing the form end to end.',
+    })
+    body = resp.content.decode('utf-8', 'replace')
+    if resp.status_code == 200 and ('sent successfully' in body or 'Please fix' in body):
+        passed += 1
+        print('  ok   POST /contact/ -> rendered (success or handled errors)')
+    else:
+        failures.append(f'POST /contact/ -> {resp.status_code}')
+        print(f'  FAIL POST /contact/ -> {resp.status_code}')
+
+    print('\n--- POST: mark message read ---')
+    msg = ContactMessage.objects.order_by('-date_sent').first()
+    if msg:
+        resp = client.post(f'/dashboard/messages/{msg.pk}/read/')
+        if resp.status_code == 302:
+            passed += 1
+            print('  ok   POST mark-read -> 302')
+        else:
+            failures.append(f'mark-read -> {resp.status_code}')
+            print(f'  FAIL mark-read -> {resp.status_code}')
+    else:
+        print('  skip no messages in database')
+
+finally:
+    # ---------------------------------------------------------- cleanup
+    for obj in reversed(CREATED):
+        try:
+            obj.delete()
+        except Exception:
+            print(f'  warn could not delete {obj!r}', file=sys.stderr)
+    # Any contact message created by the POST above.
+    ContactMessage.objects.filter(subject='Hello from the smoke test').delete()
+
+print('\n' + '=' * 62)
+print(f'PASSED: {passed}   FAILED: {len(failures)}')
+if failures:
+    print('\nFailures:')
+    for f in failures:
+        print('  -', f)
+    sys.exit(1)
+print('ALL GREEN')

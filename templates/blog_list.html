@@ -1,55 +1,81 @@
 {% extends 'base.html' %}
 
-{% block title %}
-Blog | Dulneth Lahiru
-{% endblock %}
+{% block title %}Blog — Dulneth Lahiru{% endblock %}
 
 {% block content %}
 
-<section class="section-page">
+<section class="page-head">
+    <div class="container">
+        <p class="eyebrow">03 / Writing</p>
+        <h1 class="page-head__title">Writeups <span class="accent">&amp;</span> lab notes</h1>
+        <p class="page-head__desc">
+            CTF walkthroughs, university lab reports, and security research notes —
+            written as I solve them, so the reasoning stays intact.
+        </p>
 
-    <div class="blog-page-header">
-        <p class="section-label">BLOG</p>
-        <h1>Writeups & Lab Notes</h1>
-        <p>CTF walkthroughs, lab exercises, and security research notes.</p>
+        <div class="page-head__bar">
+            <div class="filters" role="navigation" aria-label="Filter posts by category">
+                <a href="{% url 'blog_list' %}" class="filter{% if not current_category %} is-active{% endif %}">
+                    All <span>{{ counts.all }}</span>
+                </a>
+                <a href="{% url 'blog_list' %}?category=CTF" class="filter{% if current_category == 'CTF' %} is-active{% endif %}">
+                    CTF <span>{{ counts.CTF }}</span>
+                </a>
+                <a href="{% url 'blog_list' %}?category=Lab" class="filter{% if current_category == 'Lab' %} is-active{% endif %}">
+                    Labs <span>{{ counts.Lab }}</span>
+                </a>
+                <a href="{% url 'blog_list' %}?category=General" class="filter{% if current_category == 'General' %} is-active{% endif %}">
+                    General <span>{{ counts.General }}</span>
+                </a>
+            </div>
+        </div>
     </div>
+</section>
 
-    <div class="blog-filters">
-        <a href="/blog/" class="blog-filter {% if not current_category %}active{% endif %}">All</a>
-        <a href="/blog/?category=CTF" class="blog-filter {% if current_category == 'CTF' %}active{% endif %}">CTF</a>
-        <a href="/blog/?category=Lab" class="blog-filter {% if current_category == 'Lab' %}active{% endif %}">Labs</a>
-        <a href="/blog/?category=General" class="blog-filter {% if current_category == 'General' %}active{% endif %}">General</a>
-    </div>
+<section class="section">
+    <div class="container">
 
-    <div class="blog-grid">
+        <div class="grid-3">
 
-        {% for post in posts %}
+            {% for post in posts %}
+            <a href="{% url 'blog_post' post.slug %}" class="card reveal" data-delay="{% cycle '1' '2' '3' %}">
 
-        <a href="{% url 'blog_post' post.slug %}" class="blog-card">
-            <div class="blog-card-top">
-                <span class="blog-category blog-category-{{ post.category|lower }}">{{ post.category }}</span>
-                {% if post.difficulty %}
-                    <span class="blog-difficulty blog-diff-{{ post.difficulty|lower }}">{{ post.difficulty }}</span>
+                <div class="card__top">
+                    <div class="card__badges">
+                        <span class="badge badge--{{ post.category|lower }}">{{ post.category }}</span>
+                        {% if post.difficulty %}
+                            <span class="badge badge--{{ post.difficulty|lower }}">{{ post.difficulty }}</span>
+                        {% endif %}
+                    </div>
+                    <span class="card__index">{{ forloop.counter|stringformat:"02d" }}</span>
+                </div>
+
+                <h2 class="card__title">{{ post.title }}</h2>
+                <p class="card__desc">{{ post.summary }}</p>
+
+                <div class="card__foot">
+                    <span class="card__date">{{ post.date_published|date:"M d, Y" }}</span>
+                    <span class="card__cta">
+                        Read
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                    </span>
+                </div>
+
+            </a>
+
+            {% empty %}
+            <p class="empty">
+                {% if current_category %}
+                    No posts in <strong>{{ current_category }}</strong> yet.
+                    <a href="{% url 'blog_list' %}">Show everything</a>
+                {% else %}
+                    No posts yet — check back soon.
                 {% endif %}
-            </div>
-            <h3 class="blog-card-title">{{ post.title }}</h3>
-            <p class="blog-card-summary">{{ post.summary }}</p>
-            <div class="blog-card-footer">
-                <span class="blog-card-date">{{ post.date_published|date:"M d, Y" }}</span>
-                <span class="blog-card-arrow">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-                </span>
-            </div>
-        </a>
+            </p>
+            {% endfor %}
 
-        {% empty %}
-
-        <p class="no-projects">No posts yet. Check back soon.</p>
-
-        {% endfor %}
-
+        </div>
     </div>
-
 </section>
 
 {% endblock %}

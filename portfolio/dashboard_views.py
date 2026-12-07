@@ -1,7 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
-from .models import Project, BlogPost
+from .models import Project, BlogPost, ContactMessage
 from .forms import ProjectForm, BlogPostForm
 
 
@@ -31,11 +31,52 @@ def dashboard_logout(request):
 def dashboard_index(request):
     project_count = Project.objects.count()
     blog_count = BlogPost.objects.count()
+    message_count = ContactMessage.objects.count()
+    unread_count = ContactMessage.objects.filter(is_read=False).count()
+
     recent_posts = BlogPost.objects.all()[:5]
+    recent_messages = ContactMessage.objects.order_by('-date_sent')[:5]
+
     return render(request, 'dashboard/index.html', {
         'project_count': project_count,
         'blog_count': blog_count,
+        'message_count': message_count,
+        'unread_count': unread_count,
         'recent_posts': recent_posts,
+        'recent_messages': recent_messages,
+    })
+
+
+# ---- Messages ----
+
+@login_required
+def message_list(request):
+    messages = ContactMessage.objects.order_by('-date_sent')
+    return render(request, 'dashboard/message_list.html', {
+        'messages': messages,
+        'unread_count': messages.filter(is_read=False).count(),
+    })
+
+
+@login_required
+def message_toggle_read(request, pk):
+    message = get_object_or_404(ContactMessage, pk=pk)
+    if request.method == 'POST':
+        message.is_read = not message.is_read
+        message.save(update_fields=['is_read'])
+    return redirect('dashboard_message_list')
+
+
+@login_required
+def message_delete(request, pk):
+    message = get_object_or_404(ContactMessage, pk=pk)
+    if request.method == 'POST':
+        message.delete()
+        return redirect('dashboard_message_list')
+    return render(request, 'dashboard/confirm_delete.html', {
+        'object': message.subject,
+        'type': 'message',
+        'subtitle': f"from {message.name} <{message.email}>",
     })
 
 

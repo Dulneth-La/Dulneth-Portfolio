@@ -8,7 +8,18 @@ from .forms import ContactForm
 
 
 def home(request):
-    return render(request, 'home.html')
+    featured_posts = BlogPost.objects.all()[:3]
+
+    projects = Project.objects.order_by('-featured', 'id')[:2]
+    featured_projects = []
+    for p in projects:
+        tech_list = [t.strip() for t in p.technologies.split(',') if t.strip()]
+        featured_projects.append({'project': p, 'tech_list': tech_list})
+
+    return render(request, 'home.html', {
+        'featured_posts': featured_posts,
+        'featured_projects': featured_projects,
+    })
 
 
 def about(request):
@@ -30,11 +41,24 @@ def projects(request):
 def blog_list(request):
     posts = BlogPost.objects.all()
     category = request.GET.get('category')
+
+    # Only honour categories we actually define, so a crafted query string
+    # can't produce a pointless empty filter.
+    valid_categories = {value for value, _ in BlogPost.CATEGORY_CHOICES}
+    if category not in valid_categories:
+        category = None
+
     if category:
         posts = posts.filter(category=category)
+
+    counts = {'all': BlogPost.objects.count()}
+    for value, _ in BlogPost.CATEGORY_CHOICES:
+        counts[value] = BlogPost.objects.filter(category=value).count()
+
     return render(request, 'blog_list.html', {
         'posts': posts,
         'current_category': category,
+        'counts': counts,
     })
 
 

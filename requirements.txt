@@ -4,3 +4,11 @@ Markdown==3.10.3
 python-dotenv==1.2.3
 sqlparse==0.6.0
 tzdata==2026.3
+
+# MongoDB backend for Django 6.1 (maintained successor to djongo)
+django-mongodb-backend==6.1.*
+pymongo>=4.7,<5.0
+
+# Production server + static file serving
+gunicorn>=23.0
+whitenoise==6.12.0

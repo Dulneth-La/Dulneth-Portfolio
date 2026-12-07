@@ -1,46 +1,65 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard Login</title>
-    {% load static %}
+    <meta name="robots" content="noindex, nofollow">
+    <title>Sign in — Dulneth Lahiru</title>
+
+    <script>document.documentElement.classList.add('js');</script>
+
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c8ff4d'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='19' font-weight='bold' fill='%2304050a' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
 </head>
+
 <body class="dash-login-body">
 
-    <div class="dash-login-wrapper">
-        <div class="dash-login-card">
-            <div class="dash-login-header">
-                <a href="/" class="dash-login-logo">Dulneth<span>.</span></a>
-                <h1>Dashboard</h1>
-                <p>Sign in to manage your portfolio</p>
-            </div>
+    <div class="auth-card ticks">
 
-            {% if error %}
-                <div class="dash-alert dash-alert-error">{{ error }}</div>
-            {% endif %}
-
-            <form method="POST" class="dash-login-form">
-                {% csrf_token %}
-                <div class="dash-field">
-                    <label for="username">Username</label>
-                    <input type="text" id="username" name="username" class="dash-input" placeholder="Enter username" required autofocus>
-                </div>
-                <div class="dash-field">
-                    <label for="password">Password</label>
-                    <input type="password" id="password" name="password" class="dash-input" placeholder="Enter password" required>
-                </div>
-                <button type="submit" class="dash-btn dash-btn-primary dash-btn-full">Sign In</button>
-            </form>
-
-            <div class="dash-login-footer">
-                <a href="/">Back to portfolio</a>
-            </div>
+        <div class="auth-card__head">
+            <a href="{% url 'home' %}" class="auth-card__logo">
+                <span class="dash-brand__mark" aria-hidden="true">D</span>
+                <span>Dulneth<em>.</em></span>
+            </a>
+            <h1 class="auth-card__title">Dashboard</h1>
+            <p class="auth-card__sub">// sign in to manage your portfolio</p>
         </div>
+
+        {% if error %}
+        <div class="dash-alert dash-alert--error" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <form method="POST" class="auth-card__form" autocomplete="on">
+            {% csrf_token %}
+
+            <div class="dash-field">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" class="dash-input"
+                       placeholder="Enter username" required autocomplete="username" autofocus>
+            </div>
+
+            <div class="dash-field">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" class="dash-input"
+                       placeholder="Enter password" required autocomplete="current-password">
+            </div>
+
+            <button type="submit" class="btn btn--primary btn--block btn--lg">
+                Sign in
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
+        </form>
+
+        <div class="auth-card__foot">
+            <a href="{% url 'home' %}">← Back to portfolio</a>
+        </div>
+
     </div>
 
 </body>

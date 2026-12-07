@@ -12,34 +12,15 @@ services:
         value: "False"
       - key: ALLOWED_HOSTS
         value: ".onrender.com"
-      - key: DB_NAME
-        fromDatabase:
-          name: dulneth-portfolio-db
-          property: database
-      - key: DB_USER
-        fromDatabase:
-          name: dulneth-portfolio-db
-          property: user
-      - key: DB_PASSWORD
-        fromDatabase:
-          name: dulneth-portfolio-db
-          property: password
-      - key: DB_HOST
-        fromDatabase:
-          name: dulneth-portfolio-db
-          property: host
-      - key: DB_PORT
-        fromDatabase:
-          name: dulneth-portfolio-db
-          property: port
+      # Paste your MongoDB Atlas connection string in the Render dashboard.
+      # sync: false = Render prompts you for the value instead of committing it.
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: dulneth_portfolio
       - key: CONTACT_EMAIL
         sync: false
       - key: EMAIL_HOST_USER
         sync: false
       - key: EMAIL_HOST_PASSWORD
         sync: false
-
-databases:
-  - name: dulneth-portfolio-db
-    plan: free
-    databaseName: dulneth_portfolio
