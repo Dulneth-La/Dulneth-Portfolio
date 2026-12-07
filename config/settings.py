@@ -26,10 +26,25 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv('SECRET_KEY')
 
+# Render sets RENDER=true on every instance it runs, including builds. Local
+# development does not, so this doubles as "are we in production?".
+IS_RENDER = os.getenv('RENDER', '').lower() in ('true', '1', 'yes')
+
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DEBUG', 'True') == 'True'
+#
+# Default to True only for local development. If DEBUG were ever left on in
+# production, Django's error pages would print every setting -- including
+# MONGODB_URI -- to any visitor.
+DEBUG = os.getenv('DEBUG', 'False' if IS_RENDER else 'True') == 'True'
 
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+
+# Render serves the app from *.onrender.com. A leading dot matches every
+# subdomain, so the hostname is accepted whether or not ALLOWED_HOSTS was set
+# in the dashboard -- a missing env var then degrades to a working site rather
+# than a DisallowedHost error on every page.
+if IS_RENDER and not any(h in ('*', '.onrender.com') for h in ALLOWED_HOSTS):
+    ALLOWED_HOSTS.append('.onrender.com')
 
 
 # Database engine selection.
@@ -221,7 +236,7 @@ LOGIN_URL = 'dashboard_login'
 # HTTP unless we tell it to trust the proxy. Render sets the RENDER env var
 # automatically, which means none of this can affect local development.
 
-IS_BEHIND_PROXY = os.getenv('RENDER', '').lower() in ('true', '1', 'yes')
+IS_BEHIND_PROXY = IS_RENDER
 
 if IS_BEHIND_PROXY:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
