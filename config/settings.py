@@ -32,17 +32,50 @@ DEBUG = os.getenv('DEBUG', 'True') == 'True'
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 
 
-# Application definition
+# Database engine selection.
+#
+# With no MONGODB_URI (local development) we fall back to SQLite so the site
+# runs with zero external setup. With MONGODB_URI set (production / MongoDB
+# Atlas) we use `django-mongodb-backend`, which is a genuine Django database
+# backend rather than an ORM shim -- so the ORM, the admin, sessions and this
+# project's custom dashboard all keep working unchanged.
+#
+# This is read before INSTALLED_APPS because MongoDB also changes *which*
+# model classes we have to load (see the block below).
 
-INSTALLED_APPS = [
-    'django.contrib.admin',
-    'django.contrib.auth',
-    'django.contrib.contenttypes',
-    'django.contrib.sessions',
-    'django.contrib.messages',
-    'django.contrib.staticfiles',
-    'portfolio',
-]
+MONGODB_URI = os.getenv('MONGODB_URI', '').strip()
+
+
+# Application definition
+#
+# MongoDB cannot store Django's integer auto fields: every primary key has to
+# be an ObjectIdAutoField. Django's contrib apps build their models from their
+# app config's `default_auto_field`, so when we are on MongoDB we swap in
+# config subclasses that set it (see config/apps.py) instead of the stock
+# django.contrib.* entries. The app labels stay identical (`admin`, `auth`,
+# `contenttypes`), so nothing else in the project has to change.
+
+if MONGODB_URI:
+    INSTALLED_APPS = [
+        'config.apps.MongoAdminConfig',
+        'config.apps.MongoAuthConfig',
+        'config.apps.MongoContentTypesConfig',
+        'django.contrib.sessions',
+        'django.contrib.messages',
+        'django.contrib.staticfiles',
+        'django_mongodb_backend',  # ships the backend's migrate/makemigrations
+        'portfolio',
+    ]
+else:
+    INSTALLED_APPS = [
+        'django.contrib.admin',
+        'django.contrib.auth',
+        'django.contrib.contenttypes',
+        'django.contrib.sessions',
+        'django.contrib.messages',
+        'django.contrib.staticfiles',
+        'portfolio',
+    ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -78,18 +111,36 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 #
-# When MONGODB_URI is present (production / MongoDB Atlas) we use
-# `django-mongodb-backend`, which is a genuine Django database backend rather
-# than an ORM shim. That means django.contrib.auth, sessions, the admin and
-# this project's custom dashboard all keep working unchanged -- only the
-# storage engine swaps out.
-#
-# With no MONGODB_URI (local development) we fall back to SQLite so the site
-# runs with zero external setup.
-
-MONGODB_URI = os.getenv('MONGODB_URI', '').strip()
+# The DATABASES entry, plus the MongoDB-specific model/migration settings,
+# are all selected by the single MONGODB_URI switch defined near the top of
+# this file. Local development (no MONGODB_URI) uses SQLite and Django's
+# stock defaults; production (MONGODB_URI set) uses django-mongodb-backend.
 
 if MONGODB_URI:
+    # New models (and the swapped contrib models above) get ObjectId primary
+    # keys instead of BigAutoField.
+    DEFAULT_AUTO_FIELD = 'django_mongodb_backend.fields.ObjectIdAutoField'
+
+    # Keeps EmbeddedModel instances out of migrations/dumpdata. Required by
+    # django-mongodb-backend's own project template.
+    DATABASE_ROUTERS = ['django_mongodb_backend.routers.MongoRouter']
+
+    # admin/auth/contenttypes ship migrations written for AutoField, which the
+    # backend rejects at system-check time, so all four apps are redirected to
+    # migration files generated for MongoDB (see mongo_migrations/).
+    #
+    # The rule: run `makemigrations` in the mode you are working in. Locally
+    # (no MONGODB_URI) it writes to portfolio/migrations/; with MONGODB_URI
+    # set it writes to mongo_migrations/portfolio/. MongoDB is schemaless, so
+    # the two trees only ever need to agree on *what exists*, not on column
+    # types.
+    MIGRATION_MODULES = {
+        'admin': 'mongo_migrations.admin',
+        'auth': 'mongo_migrations.auth',
+        'contenttypes': 'mongo_migrations.contenttypes',
+        'portfolio': 'mongo_migrations.portfolio',
+    }
+
     DATABASES = {
         'default': {
             'ENGINE': 'django_mongodb_backend',
@@ -98,6 +149,8 @@ if MONGODB_URI:
         }
     }
 else:
+    DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
