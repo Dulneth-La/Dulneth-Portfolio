@@ -226,6 +226,14 @@ EMAIL_USE_TLS = True
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
 
+# Without a timeout, an unreachable SMTP server blocks forever. Render kills a
+# sync worker that takes longer than 30s to answer, which turns a hung send
+# into a 500 served by Render's edge (not even Django) -- the form's message is
+# already saved at that point, but the visitor sees a dead page. Bound the
+# connection so a mail failure surfaces as a logged exception and the request
+# still completes.
+EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '10'))
+
 # Outgoing mail is sent as the authenticated account rather than as the
 # visitor who filled in the contact form; the visitor's address is already
 # carried in the message body. Sending as the authenticated account is what
