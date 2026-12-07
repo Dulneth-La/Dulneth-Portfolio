@@ -2,9 +2,12 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.core.mail import send_mail
 from django.conf import settings
 from django.utils.safestring import mark_safe
+import logging
 import markdown
 from .models import Project, BlogPost
 from .forms import ContactForm
+
+logger = logging.getLogger(__name__)
 
 
 def home(request):
@@ -79,13 +82,31 @@ def contact(request):
         if form.is_valid():
             contact_msg = form.save()
 
-            send_mail(
-                subject=f"Portfolio Contact: {contact_msg.subject}",
-                message=f"From: {contact_msg.name} <{contact_msg.email}>\n\n{contact_msg.message}",
-                from_email=contact_msg.email,
-                recipient_list=[settings.CONTACT_EMAIL],
-                fail_silently=False,
-            )
+            # The message is already persisted above, so a mail failure must
+            # not blow up the request: a visitor who filled in the form has
+            # still contacted us, and the message is readable in the
+            # dashboard inbox either way. Failures are logged, and Render
+            # surfaces them under Logs for the request that triggered them.
+            try:
+                send_mail(
+                    subject=f"Portfolio Contact: {contact_msg.subject}",
+                    message=(
+                        f"From: {contact_msg.name} <{contact_msg.email}>\n\n"
+                        f"{contact_msg.message}"
+                    ),
+                    # Gmail only reliably delivers mail sent from the
+                    # authenticated account, so let Django use
+                    # DEFAULT_FROM_EMAIL (= EMAIL_HOST_USER).
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[settings.CONTACT_EMAIL],
+                    fail_silently=False,
+                )
+            except Exception:
+                logger.exception(
+                    'Contact message %s was stored, but the notification '
+                    'email could not be sent',
+                    contact_msg.pk,
+                )
 
             success = True
             form = ContactForm()

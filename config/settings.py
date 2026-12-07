@@ -226,6 +226,12 @@ EMAIL_USE_TLS = True
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
 
+# Outgoing mail is sent as the authenticated account rather than as the
+# visitor who filled in the contact form; the visitor's address is already
+# carried in the message body. Sending as the authenticated account is what
+# Gmail reliably delivers.
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER or 'webmaster@localhost'
+
 LOGIN_URL = 'dashboard_login'
 
 

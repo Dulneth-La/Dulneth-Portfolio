@@ -22,6 +22,12 @@ from portfolio.models import Project, BlogPost, ContactMessage
 # Django's test client sends Host: testserver, which must be allowlisted.
 settings.ALLOWED_HOSTS = list(settings.ALLOWED_HOSTS) + ['testserver']
 
+# With DEBUG on, Django substitutes its technical debug pages for
+# templates/404.html and templates/500.html, so the error-page assertions
+# below would never exercise the real templates. Run the suite the way
+# production runs.
+settings.DEBUG = False
+
 client = Client()
 CREATED = []          # objects to delete afterwards
 failures = []
@@ -143,6 +149,58 @@ try:
             run('GET', path, expect_status=404)   # unknown message -> 404
         else:
             run('GET', path)
+
+    # ------------------------------------------------ malformed primary keys
+    # <str:pk> accepts any string so that MongoDB ObjectIds and SQLite integer
+    # ids both reverse correctly. An unparseable id must still be a 404, not a
+    # 500 from the field's conversion error.
+    print('\n--- malformed primary keys -> 404, never 500 ---')
+    for path in [
+        '/dashboard/blog/not-an-objectid/edit/',
+        '/dashboard/blog/zzz/delete/',
+        '/dashboard/projects/123/edit/',
+        '/dashboard/messages/notanid/read/',
+    ]:
+        resp = client.get(path)
+        if resp.status_code == 404:
+            passed += 1
+            print(f'  ok   GET  {path:45} -> 404')
+        else:
+            failures.append(f'GET {path} -> {resp.status_code} (expected 404)')
+            print(f'  FAIL GET  {path:45} -> {resp.status_code}')
+
+    # --------------------------------------------------------- error pages
+    # These must render while DEBUG is off, because that is the only time
+    # Django uses them at all.
+    print('\n--- error pages ---')
+    for path, status, marker in [
+        ('/this-route-does-not-exist/', 404, 'Signal lost'),
+        ('/this-route-does-not-exist/', 404, 'dulneth://status/'),
+    ]:
+        resp = client.get(path)
+        body = resp.content.decode('utf-8', 'replace')
+        if resp.status_code == status and marker in body:
+            passed += 1
+            print(f'  ok   GET  {path:45} -> {status} + "{marker}"')
+        else:
+            failures.append(f'error page {path} -> {resp.status_code}, marker {marker!r} present={marker in body}')
+            print(f'  FAIL GET  {path:45} -> {resp.status_code}, marker present={marker in body}')
+
+    # The 500 page is rendered with an empty context, so verify it renders at
+    # all rather than through a real server error.
+    from django.template.loader import render_to_string
+    try:
+        page = render_to_string('500.html')
+        if 'System fault' in page and 'dulneth://status/' in page:
+            passed += 1
+            print('  ok   500.html renders with an empty context')
+        else:
+            failures.append('500.html missing expected content')
+            print('  FAIL 500.html missing expected content')
+    except Exception:
+        failures.append('500.html failed to render')
+        print('  FAIL 500.html failed to render')
+        traceback.print_exc()
 
     # -------------------------------------------------------------- POSTs
     print('\n--- POST: contact form ---')

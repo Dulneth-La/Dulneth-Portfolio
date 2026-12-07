@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>403 — Access denied · Dulneth Lahiru</title>
+    {% include 'includes/error_styles.html' %}
+    <style>
+        :root { --accent: #ffb020; --accent-soft: rgba(255, 176, 32, 0.16); }
+    </style>
+</head>
+<body>
+    <div class="err-bg" aria-hidden="true"></div>
+    <div class="err-glow err-glow--a" aria-hidden="true"></div>
+    <div class="err-glow err-glow--b" aria-hidden="true"></div>
+
+    <main class="err" role="main">
+        <p class="err__crumb">
+            <span class="err__dot" aria-hidden="true"></span>
+            dulneth://status/<b>403</b>
+        </p>
+
+        <div class="err__panel">
+            <div class="err__head">
+                <span class="err__code" aria-hidden="true">403</span>
+                <div>
+                    <h1>Access denied</h1>
+                    <p class="err__lead">
+                        This endpoint exists, but you do not have clearance to
+                        reach it. Sign in with an authorised account, or head
+                        back to a public page.
+                    </p>
+                </div>
+            </div>
+
+            <div class="err__diag">
+                <div class="err__row">
+                    <span>status</span>
+                    <b>403 — Forbidden</b>
+                </div>
+                <div class="err__row">
+                    <span>hint</span>
+                    <b>Sign in first, then retry the link you followed.</b>
+                </div>
+            </div>
+
+            <div class="err__actions">
+                <a class="err__btn err__btn--primary" href="/">← Return home</a>
+                <a class="err__btn" href="/dashboard/login/">Sign in</a>
+                <a class="err__btn" href="/contact/">Contact me</a>
+            </div>
+        </div>
+
+        <p class="err__foot">
+            <span>© Dulneth Lahiru — cybersecurity portfolio</span>
+            <a href="/contact/">Report this problem</a>
+        </p>
+    </main>
+</body>
+</html>

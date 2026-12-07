@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>404 — Signal lost · Dulneth Lahiru</title>
+    {% include 'includes/error_styles.html' %}
+</head>
+<body>
+    <div class="err-bg" aria-hidden="true"></div>
+    <div class="err-glow err-glow--a" aria-hidden="true"></div>
+    <div class="err-glow err-glow--b" aria-hidden="true"></div>
+
+    <main class="err" role="main">
+        <p class="err__crumb">
+            <span class="err__dot" aria-hidden="true"></span>
+            dulneth://status/<b>404</b>
+        </p>
+
+        <div class="err__panel">
+            <div class="err__head">
+                <span class="err__code" aria-hidden="true">404</span>
+                <div>
+                    <h1>Signal lost</h1>
+                    <p class="err__lead">
+                        There is nothing at this address. The page may have been
+                        renamed, moved, or never existed in the first place.
+                    </p>
+                </div>
+            </div>
+
+            <div class="err__diag">
+                <div class="err__row">
+                    <span>status</span>
+                    <b>404 — Not Found</b>
+                </div>
+                <div class="err__row">
+                    <span>path</span>
+                    <b>{{ request_path }}</b>
+                </div>
+                <div class="err__row">
+                    <span>hint</span>
+                    <b>Check the URL for typos, or head back to a known route.</b>
+                </div>
+            </div>
+
+            <div class="err__actions">
+                <a class="err__btn err__btn--primary" href="/">← Return home</a>
+                <button class="err__btn" type="button" onclick="(history.length &gt; 1) ? history.back() : location.assign('/')">Go back</button>
+                <a class="err__btn" href="/blog/">Read the blog</a>
+            </div>
+        </div>
+
+        <p class="err__foot">
+            <span>© Dulneth Lahiru — cybersecurity portfolio</span>
+            <a href="/contact/">Report a broken link</a>
+        </p>
+    </main>
+</body>
+</html>

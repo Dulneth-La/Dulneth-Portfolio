@@ -1,8 +1,28 @@
-from django.shortcuts import render, redirect, get_object_or_404
+from django.shortcuts import render, redirect, get_object_or_404 as _django_get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
+from django.http import Http404
 from .models import Project, BlogPost, ContactMessage
 from .forms import ProjectForm, BlogPostForm
+
+
+def get_object_or_404(model, pk):
+    """Resolve a pk, returning 404 rather than 500 when it is malformed.
+
+    Dashboard URLs accept any string pk because the id type depends on the
+    database backend: SQLite uses integers, MongoDB uses 24-char hex
+    ObjectIds. A value like ``123`` or ``notahexid`` is not a valid id for
+    the active backend, and the field raises while converting it --
+    ``ValidationError`` from MongoDB's ObjectId field, ``ValueError`` /
+    ``TypeError`` from SQLite's integer field. None of those mean "row
+    missing", so Django's own ``get_object_or_404`` does not turn them into
+    a 404 on its own; they would surface as a 500.
+    """
+    try:
+        return _django_get_object_or_404(model, pk=pk)
+    except (ValidationError, ValueError, TypeError):
+        raise Http404(f"No {model.__name__} matches the given id.")
 
 
 def dashboard_login(request):
