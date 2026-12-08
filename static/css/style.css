@@ -1648,13 +1648,18 @@ h1, h2, h3, h4, h5 {
     font-weight: 600;
 }
 
-.prose a {
+/* Links inside prose read as lime. Buttons are links too, but they carry
+   their own foreground (a solid lime button needs dark text) and their own
+   border, so they are excluded -- without :not(.btn) this rule outranks
+   .btn on specificity (0,1,1 vs 0,1,0) and paints lime text on the lime
+   primary button, making it invisible. */
+.prose a:not(.btn) {
     color: var(--lime);
     border-bottom: 1px solid var(--line-lime);
     transition: border-color var(--t);
 }
 
-.prose a:hover {
+.prose a:not(.btn):hover {
     border-color: var(--lime);
 }
 
