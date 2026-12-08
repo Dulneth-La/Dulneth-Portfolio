@@ -17,6 +17,7 @@ django.setup()
 from django.test import Client
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core import mail
 from portfolio.models import Project, BlogPost, ContactMessage
 
 # Django's test client sends Host: testserver, which must be allowlisted.
@@ -204,19 +205,122 @@ try:
 
     # -------------------------------------------------------------- POSTs
     print('\n--- POST: contact form ---')
-    resp = client.post('/contact/', {
-        'name': 'Smoke Test',
-        'email': 'smoke@example.com',
-        'subject': 'Hello from the smoke test',
-        'message': 'Testing the form end to end.',
-    })
-    body = resp.content.decode('utf-8', 'replace')
-    if resp.status_code == 200 and ('sent successfully' in body or 'Please fix' in body):
-        passed += 1
-        print('  ok   POST /contact/ -> rendered (success or handled errors)')
-    else:
-        failures.append(f'POST /contact/ -> {resp.status_code}')
-        print(f'  FAIL POST /contact/ -> {resp.status_code}')
+
+    # The suite must never reach the network. Swap in the in-memory email
+    # backend and assert on mail.outbox instead of sending real mail -- the
+    # project loads .env, so SMTP credentials are present and a plain run
+    # would otherwise email the owner on every test execution.
+    original_email_backend = settings.EMAIL_BACKEND
+    original_access_key = settings.WEB3FORMS_ACCESS_KEY
+    original_is_render = settings.IS_RENDER
+    settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+
+    try:
+        # Case 1 -- no Web3Forms key: local SMTP is the delivery channel, and
+        # the page must NOT ship the browser-side email handler (there is no
+        # key to ship it with).
+        settings.WEB3FORMS_ACCESS_KEY = ''
+        settings.IS_RENDER = False
+
+        resp = client.post('/contact/', {
+            'name': 'Smoke Test',
+            'email': 'smoke@example.com',
+            'subject': 'Hello from the smoke test',
+            'message': 'Testing the form end to end.',
+        })
+        body = resp.content.decode('utf-8', 'replace')
+        if resp.status_code == 200 and ('sent successfully' in body or 'Please fix' in body):
+            passed += 1
+            print('  ok   POST /contact/ -> rendered (success or handled errors)')
+        else:
+            failures.append(f'POST /contact/ -> {resp.status_code}')
+            print(f'  FAIL POST /contact/ -> {resp.status_code}')
+
+        outbox = getattr(mail, 'outbox', [])
+        if len(outbox) == 1:
+            passed += 1
+            print('  ok   no key -> exactly 1 notification handed to SMTP')
+        else:
+            failures.append(f'expected 1 queued email, got {len(outbox)}')
+            print(f'  FAIL queued emails -> {len(outbox)} (expected 1)')
+
+        if 'api.web3forms.com' not in body:
+            passed += 1
+            print('  ok   no key -> Web3Forms handler omitted from page')
+        else:
+            failures.append('Web3Forms handler rendered without a key')
+            print('  FAIL Web3Forms handler rendered without a key')
+
+        # Case 2 -- key configured: the browser-side handler is rendered
+        # (key included) and server-side SMTP is skipped, otherwise every
+        # submission would produce two notifications.
+        settings.WEB3FORMS_ACCESS_KEY = 'test-access-key'
+
+        resp = client.get('/contact/')
+        body = resp.content.decode('utf-8', 'replace')
+        # escapejs renders a UUID-style key's hyphens as -, which is correct
+        # (it guarantees the value cannot break out of the JS string), so
+        # accept either the raw or the escaped spelling.
+        key_rendered = (
+            'test-access-key' in body
+            or 'test\\u002Daccess\\u002Dkey' in body
+        )
+        if 'api.web3forms.com/submit' in body and key_rendered:
+            passed += 1
+            print('  ok   key set -> Web3Forms handler + key rendered')
+        else:
+            failures.append('Web3Forms handler/key missing from /contact/')
+            print('  FAIL Web3Forms handler/key missing from /contact/')
+
+        before = len(getattr(mail, 'outbox', []))
+        resp = client.post('/contact/', {
+            'name': 'Smoke Test',
+            'email': 'smoke@example.com',
+            'subject': 'Hello from the smoke test',
+            'message': 'Testing the form end to end.',
+        })
+        after = len(getattr(mail, 'outbox', []))
+        if resp.status_code == 200 and after == before:
+            passed += 1
+            print('  ok   key set -> SMTP skipped (no duplicate notification)')
+        else:
+            failures.append(f'key set: status={resp.status_code}, emails {before}->{after}')
+            print(f'  FAIL key set -> status={resp.status_code}, emails {before}->{after}')
+
+        # Case 3 -- Render free plan: outbound SMTP ports 25/465/587 are
+        # blocked there, so attempting a send only burns EMAIL_TIMEOUT
+        # seconds per submission. It must be skipped outright.
+        settings.WEB3FORMS_ACCESS_KEY = ''
+        settings.IS_RENDER = True
+
+        before = len(getattr(mail, 'outbox', []))
+        resp = client.post('/contact/', {
+            'name': 'Smoke Test',
+            'email': 'smoke@example.com',
+            'subject': 'Hello from the smoke test',
+            'message': 'Testing the form end to end.',
+        })
+        after = len(getattr(mail, 'outbox', []))
+        if resp.status_code == 200 and after == before:
+            passed += 1
+            print('  ok   IS_RENDER -> SMTP skipped (blocked ports, no hang)')
+        else:
+            failures.append(f'IS_RENDER: status={resp.status_code}, emails {before}->{after}')
+            print(f'  FAIL IS_RENDER -> status={resp.status_code}, emails {before}->{after}')
+
+        # On Render the message must still be recorded, because the
+        # dashboard inbox is the only delivery channel that is guaranteed.
+        if ContactMessage.objects.filter(subject='Hello from the smoke test').count() >= 3:
+            passed += 1
+            print('  ok   every case persisted a message to the database')
+        else:
+            failures.append('a contact POST did not persist its message')
+            print('  FAIL a contact POST did not persist its message')
+
+    finally:
+        settings.EMAIL_BACKEND = original_email_backend
+        settings.WEB3FORMS_ACCESS_KEY = original_access_key
+        settings.IS_RENDER = original_is_render
 
     print('\n--- POST: mark message read ---')
     msg = ContactMessage.objects.order_by('-date_sent').first()

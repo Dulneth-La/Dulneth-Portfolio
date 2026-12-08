@@ -36,7 +36,7 @@
             </div>
             {% endif %}
 
-            <form method="POST" class="form" novalidate>
+            <form method="POST" id="contact-form" class="form" novalidate>
                 {% csrf_token %}
 
                 <div class="form__row">
@@ -140,4 +140,113 @@
     </div>
 </section>
 
+{% endblock %}
+
+{% block extra_js %}
+{% if web3forms_key %}
+<script>
+(function () {
+    'use strict';
+
+    // -----------------------------------------------------------------
+    // Notification email, delivered from the visitor's browser.
+    //
+    // Render's FREE plan blocks every outbound SMTP port (25/465/587), so
+    // the server can never send this mail itself -- the connection just
+    // times out. HTTPS (443) is open, so the browser posts the submission
+    // to Web3Forms directly, then hands the form to Django exactly as
+    // before. Django still saves the message to MongoDB for the dashboard
+    // inbox, which keeps the two channels independent: if the email API is
+    // unreachable the message is still recorded.
+    //
+    // Web3Forms' free plan only permits client-side submissions anyway --
+    // calling their API from the server needs a paid plan plus IP
+    // whitelisting.
+    // -----------------------------------------------------------------
+    var ENDPOINT = 'https://api.web3forms.com/submit';
+    var KEY = '{{ web3forms_key|escapejs }}';
+    var TIMEOUT_MS = 12000;
+
+    var form = document.getElementById('contact-form');
+    if (!form) return;
+
+    // Bypass our own submit listener below. Going through form.submit()
+    // directly (rather than the element property) also survives a future
+    // input named "submit", which would otherwise shadow the method.
+    var nativeSubmit = HTMLFormElement.prototype.submit;
+
+    var button = form.querySelector('button[type="submit"]');
+
+    function valueOf(name) {
+        var el = form.querySelector('[name="' + name + '"]');
+        return el ? el.value.trim() : '';
+    }
+
+    form.addEventListener('submit', function (event) {
+        // Take over the submit: the browser's default action would post
+        // straight to Django and skip the notification email entirely.
+        event.preventDefault();
+
+        var name = valueOf('name');
+        var email = valueOf('email');
+        var subject = valueOf('subject');
+        var message = valueOf('message');
+
+        // An incomplete form goes straight to Django, which renders the
+        // usual field errors -- no point calling the email API with it.
+        if (!name || !email || !subject || !message) {
+            nativeSubmit.call(form);
+            return;
+        }
+
+        if (button) {
+            button.disabled = true;
+            button.innerHTML = 'Transmitting&hellip;';
+        }
+
+        var controller = typeof AbortController === 'function' ? new AbortController() : null;
+        var timer = controller
+            ? setTimeout(function () { controller.abort(); }, TIMEOUT_MS)
+            : null;
+
+        fetch(ENDPOINT, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            },
+            signal: controller ? controller.signal : null,
+            body: JSON.stringify({
+                access_key: KEY,
+                name: name,
+                // Web3Forms uses "email" as the Reply-To address, so
+                // replying from the notification reaches the visitor.
+                email: email,
+                // Reserved name: becomes the notification's subject line.
+                subject: subject,
+                message: message
+            })
+        })
+            .then(function (response) { return response.json(); })
+            .then(function (data) {
+                if (!data || data.success !== true) {
+                    console.warn(
+                        'Web3Forms notification not delivered:',
+                        data && data.body && data.body.message
+                    );
+                }
+            })
+            .catch(function (error) {
+                console.warn('Web3Forms unreachable:', error);
+            })
+            .then(function () {
+                if (timer) clearTimeout(timer);
+                // Always hand the form to Django. The visitor's message must
+                // land in the dashboard even when the email API fails.
+                nativeSubmit.call(form);
+            });
+    });
+})();
+</script>
+{% endif %}
 {% endblock %}

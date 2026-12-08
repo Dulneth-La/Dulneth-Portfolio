@@ -139,5 +139,8 @@
 
     <script src="{% static 'js/script.js' %}"></script>
 
+    {# Per-page scripts (contact form email delivery, etc.). #}
+    {% block extra_js %}{% endblock %}
+
 </body>
 </html>

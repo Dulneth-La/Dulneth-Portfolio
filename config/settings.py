@@ -240,6 +240,23 @@ EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '10'))
 # Gmail reliably delivers.
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL') or EMAIL_HOST_USER or 'webmaster@localhost'
 
+# Web3Forms access key -- the contact form's email delivery channel.
+#
+# Render's FREE plan blocks every outbound SMTP port (25, 465 and 587), so
+# server-side send_mail() can never work there: the connection just times
+# out. HTTPS (443) is not blocked, so the contact page posts to
+# https://api.web3forms.com/submit from the visitor's browser instead, and
+# Django keeps doing what it does best -- persisting the message to MongoDB
+# for the dashboard inbox.
+#
+# NOTE: Web3Forms' free plan only allows client-side submissions; calling
+# their API from this server would require a paid plan plus IP whitelisting.
+#
+# Empty string = feature off (the form still saves to the dashboard, it just
+# sends no notification email). Read it at request time, not import time, so
+# tests can toggle it.
+WEB3FORMS_ACCESS_KEY = os.getenv('WEB3FORMS_ACCESS_KEY', '').strip()
+
 LOGIN_URL = 'dashboard_login'
 
 

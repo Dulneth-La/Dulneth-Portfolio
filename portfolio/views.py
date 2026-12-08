@@ -85,32 +85,55 @@ def contact(request):
             # The message is already persisted above, so a mail failure must
             # not blow up the request: a visitor who filled in the form has
             # still contacted us, and the message is readable in the
-            # dashboard inbox either way. Failures are logged, and Render
-            # surfaces them under Logs for the request that triggered them.
-            try:
-                send_mail(
-                    subject=f"Portfolio Contact: {contact_msg.subject}",
-                    message=(
-                        f"From: {contact_msg.name} <{contact_msg.email}>\n\n"
-                        f"{contact_msg.message}"
-                    ),
-                    # Gmail only reliably delivers mail sent from the
-                    # authenticated account, so let Django use
-                    # DEFAULT_FROM_EMAIL (= EMAIL_HOST_USER).
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=[settings.CONTACT_EMAIL],
-                    fail_silently=False,
-                )
-            except Exception:
-                logger.exception(
-                    'Contact message %s was stored, but the notification '
-                    'email could not be sent',
-                    contact_msg.pk,
-                )
+            # dashboard inbox either way.
+            #
+            # Whether to attempt server-side SMTP at all:
+            #
+            #   * On Render's free plan the answer is always no. Every
+            #     outbound SMTP port (25/465/587) is blocked there, so the
+            #     connect would hang until EMAIL_TIMEOUT and then fail --
+            #     pure wasted latency on every submission. The notification
+            #     email is delivered from the visitor's browser instead
+            #     (Web3Forms, see templates/contact.html).
+            #   * With a Web3Forms key configured the browser already sends
+            #     the email, so a server-side send would duplicate it.
+            #   * Otherwise (local development, no key) plain SMTP is still
+            #     the right path, and it works because the dev machine can
+            #     reach Gmail.
+            #
+            # Failures are logged, and Render surfaces them under Logs for
+            # the request that triggered them.
+            if not settings.IS_RENDER and not settings.WEB3FORMS_ACCESS_KEY:
+                try:
+                    send_mail(
+                        subject=f"Portfolio Contact: {contact_msg.subject}",
+                        message=(
+                            f"From: {contact_msg.name} <{contact_msg.email}>\n\n"
+                            f"{contact_msg.message}"
+                        ),
+                        # Gmail only reliably delivers mail sent from the
+                        # authenticated account, so let Django use
+                        # DEFAULT_FROM_EMAIL (= EMAIL_HOST_USER).
+                        from_email=settings.DEFAULT_FROM_EMAIL,
+                        recipient_list=[settings.CONTACT_EMAIL],
+                        fail_silently=False,
+                    )
+                except Exception:
+                    logger.exception(
+                        'Contact message %s was stored, but the notification '
+                        'email could not be sent',
+                        contact_msg.pk,
+                    )
 
             success = True
             form = ContactForm()
     else:
         form = ContactForm()
 
-    return render(request, 'contact.html', {'form': form, 'success': success})
+    return render(request, 'contact.html', {
+        'form': form,
+        'success': success,
+        # Empty key -> the template omits the Web3Forms handler entirely, so
+        # an unconfigured deploy behaves exactly like the old form.
+        'web3forms_key': settings.WEB3FORMS_ACCESS_KEY,
+    })
