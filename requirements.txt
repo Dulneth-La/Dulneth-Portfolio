@@ -1,6 +1,14 @@
 asgiref==3.12.1
-Django==6.1
+# 6.1.4 (not 6.1) ships seven security fixes over the base release, including
+# CVE-2026-132092 (SQL injection in range/in lookups) and CVE-2026-115868
+# (XSS in truncatechars_html). Pin the patch release so a rebuild cannot
+# silently resolve back to the vulnerable base version.
+Django==6.1.4
 Markdown==3.10.3
+# HTML sanitiser for rendered blog posts. Python-Markdown passes raw HTML
+# through verbatim, so every post is a stored-XSS sink without this.
+# nh3 (Rust Ammonia bindings) -- bleach is deprecated/EOL.
+nh3==0.2.21
 python-dotenv==1.2.3
 sqlparse==0.6.0
 tzdata==2026.3

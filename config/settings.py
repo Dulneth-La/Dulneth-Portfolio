@@ -93,6 +93,9 @@ else:
     ]
 
 MIDDLEWARE = [
+    # Outermost, so its process_response runs last and gets the final say on
+    # the headers the client actually receives.
+    'config.middleware.SecurityHeadersMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -211,7 +214,37 @@ USE_TZ = True
 STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
-STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+
+# Django 5.1 deprecated STATICFILES_STORAGE and later releases ignore it
+# outright -- this project used to set it and Django 6.1 was quietly falling
+# back to plain StaticFilesStorage, which is why a CSS edit stayed invisible
+# in the browser: nothing was hashing the filename, so every visitor kept
+# their old cached copy. STORAGES is the supported spelling.
+#
+# Production gets WhiteNoise's manifest storage, which content-hashes every
+# file (immutable cache headers, so a deploy invalidates stale CSS
+# immediately) and pre-compresses it to .gz/.br.
+#
+# Locally the manifest is deliberately NOT used: CompressedManifestStaticFilesStorage
+# raises ValueError at render time for any {% static %} reference missing
+# from the manifest, so a template edited without a fresh collectstatic
+# would 500 the page -- including templates/500.html itself. Local dev is
+# served straight from STATICFILES_DIRS by runserver, and the test suite
+# runs with DEBUG=False precisely to exercise the real error pages, so it
+# must not depend on a manifest being present.
+if IS_RENDER:
+    _staticfiles_backend = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+else:
+    _staticfiles_backend = 'django.contrib.staticfiles.storage.StaticFilesStorage'
+
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': _staticfiles_backend,
+    },
+}
 
 
 # Email
@@ -291,3 +324,45 @@ if _csrf_origins:
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
 SECURE_REFERRER_POLICY = 'same-origin'
+
+
+# ---------------------------------------------------------------------------
+# Admin surface
+# ---------------------------------------------------------------------------
+# Off by default: /dashboard/ is this site's back office, so the Django admin
+# is redundant attack surface (another login page, another set of endpoints,
+# another session to steal). Mount it only when explicitly asked for.
+ENABLE_ADMIN = os.getenv('ENABLE_ADMIN', 'False').strip() == 'True'
+
+
+# ---------------------------------------------------------------------------
+# Brute-force throttling
+# ---------------------------------------------------------------------------
+# Read by portfolio/throttle.py at call time, so a limit can be retuned
+# without a restart.
+#
+# login_ip    -- one host hammering the login endpoint.
+# login_user  -- an attacker rotating source addresses to target one
+#                account. This is the counter that cannot be bypassed, so it
+#                is the tighter of the two.
+# contact     -- protects both the dashboard inbox and the 250/month
+#                Web3Forms quota from being drained by a script.
+LOGIN_IP_RATE_LIMIT = 20
+LOGIN_IP_RATE_WINDOW = 300      # 20 attempts / 5 min per address
+LOGIN_USER_RATE_LIMIT = 10
+LOGIN_USER_RATE_WINDOW = 300    # 10 attempts / 5 min per account
+CONTACT_RATE_LIMIT = 5
+CONTACT_RATE_WINDOW = 600       # 5 messages / 10 min per address
+
+
+# ---------------------------------------------------------------------------
+# Session hardening
+# ---------------------------------------------------------------------------
+# A stolen dashboard session is full control of the site's content, so keep
+# the window narrow and the cookie out of reach of script.
+SESSION_COOKIE_AGE = 60 * 60 * 12        # 12 hours, not Django's 2 weeks
+SESSION_COOKIE_HTTPONLY = True           # JS cannot read the session id
+SESSION_COOKIE_SAMESITE = 'Lax'          # not sent on cross-site POSTs
+CSRF_COOKIE_SAMESITE = 'Lax'
+# Django already cycles the session key on login() (session-fixation
+# protection), so no extra setting is needed for that.

@@ -4,10 +4,67 @@ from django.conf import settings
 from django.utils.safestring import mark_safe
 import logging
 import markdown
+import nh3
 from .models import Project, BlogPost
 from .forms import ContactForm
+from . import throttle
 
 logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Markdown -> safe HTML
+# ---------------------------------------------------------------------------
+# Python-Markdown passes raw HTML through VERBATIM: a post containing
+# <script> or <img onerror=...> would have it rendered and executed by every
+# visitor. Combined with mark_safe() below that is stored XSS, and because a
+# stolen admin session cookie would hand over the whole dashboard, an
+# injected post is a path from "one compromised account" to "site owned".
+#
+# So every post is run through nh3 (Rust Ammonia) with an explicit
+# allowlist AFTER conversion. Anything not listed is dropped; href/src must
+# use an approved scheme, so javascript: and data: URLs cannot survive.
+_MD_TAGS = {
+    'a', 'abbr', 'b', 'blockquote', 'br', 'code', 'dd', 'del', 'div', 'dl',
+    'dt', 'em', 'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q',
+    's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'table', 'tbody',
+    'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul', 'var',
+}
+
+# Per-tag attributes. Tags absent from this mapping get no attributes at
+# all, which is what keeps event handlers (onclick, onerror, onload) and
+# style="" out: they are simply never permitted anywhere.
+_MD_ATTRIBUTES = {
+    'a': {'href', 'title'},
+    'img': {'src', 'alt', 'title', 'width', 'height'},
+    # class is required by the codehilite extension (language-* + wrapper).
+    'code': {'class'},
+    'pre': {'class'},
+    'div': {'class'},
+    'span': {'class'},
+    'td': {'align'},
+    'th': {'align'},
+    'ol': {'start'},
+}
+
+_MD_URL_SCHEMES = {'http', 'https', 'mailto'}
+
+# Extensions deliberately exclude 'extra'/'md_in_html', which would widen the
+# raw-HTML surface before sanitisation ever sees it.
+_MD_EXTENSIONS = ['fenced_code', 'codehilite', 'tables', 'sane_lists']
+
+
+def render_markdown(source):
+    """Convert Markdown to HTML that is safe to hand to mark_safe()."""
+    html = markdown.Markdown(extensions=_MD_EXTENSIONS).convert(source or '')
+    return nh3.clean(
+        html,
+        tags=_MD_TAGS,
+        attributes=_MD_ATTRIBUTES,
+        url_schemes=_MD_URL_SCHEMES,
+        strip_comments=True,
+    )
 
 
 def home(request):
@@ -67,17 +124,47 @@ def blog_list(request):
 
 def blog_post(request, slug):
     post = get_object_or_404(BlogPost, slug=slug)
-    md = markdown.Markdown(extensions=['fenced_code', 'codehilite', 'tables', 'sane_lists'])
-    post_html = md.convert(post.content)
     return render(request, 'blog_post.html', {
         'post': post,
-        'content_html': mark_safe(post_html),
+        'content_html': mark_safe(render_markdown(post.content)),
     })
 
 
 def contact(request):
     success = False
     if request.method == 'POST':
+        # Rate-limit BEFORE validating or saving. A flood must never reach
+        # the database or create rows: every row is a message in the inbox,
+        # and with Web3Forms every submission also spends part of a 250/month
+        # quota, so an unthrottled endpoint lets a script zero the allowance
+        # (and the owner's inbox) for free.
+        #
+        # client_ip() returns None when there is no trustworthy per-client
+        # address (behind the proxy without X-Forwarded-For). Sharing one
+        # proxy address across every visitor would mean the fifth message
+        # from anyone locks out everybody, so that case deliberately fails
+        # open rather than taking the contact form down.
+        ip = throttle.client_ip(request)
+        if ip is not None:
+            limit, window = throttle.configured('contact', 5, 600)
+            try:
+                throttle.attempt('contact', ip, limit, window)
+            except throttle.RateLimitExceeded as exc:
+                # Rendered through the form's existing non-field error block
+                # rather than the messages framework -- the public templates
+                # do not display Django messages, so it would be invisible.
+                form = ContactForm(request.POST)
+                form.add_error(
+                    None,
+                    f'Too many messages from this address. '
+                    f'Try again in {exc.retry_after} seconds.',
+                )
+                return render(request, 'contact.html', {
+                    'form': form,
+                    'success': False,
+                    'web3forms_key': settings.WEB3FORMS_ACCESS_KEY,
+                })
+
         form = ContactForm(request.POST)
         if form.is_valid():
             contact_msg = form.save()

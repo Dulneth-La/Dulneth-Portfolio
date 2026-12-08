@@ -1,8 +1,11 @@
+{% load static %}
 <!DOCTYPE html>
 {# #}
 {# Django renders this with an EMPTY context (no request, no context #}
 {# processors) when DEBUG=False, so it must contain no template variables. #}
 {# It also must not touch the database -- hence no inheritance from base.html. #}
+{# The script tag below is same-origin, so it needs no CSP nonce and still #}
+{# loads with an empty context. #}
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -55,7 +58,9 @@
 
             <div class="err__actions">
                 <a class="err__btn err__btn--primary" href="/">← Return home</a>
-                <button class="err__btn" type="button" onclick="location.reload()">Try again</button>
+                {# Inline onclick is blocked by our CSP; behaviour is in
+                   static/js/error.js, which loads without a nonce. #}
+                <button class="err__btn" type="button" data-err-action="reload">Try again</button>
                 <a class="err__btn" href="/contact/">Contact me</a>
             </div>
         </div>
@@ -65,5 +70,6 @@
             <a href="/contact/">Report this problem</a>
         </p>
     </main>
+    <script src="{% static 'js/error.js' %}"></script>
 </body>
 </html>

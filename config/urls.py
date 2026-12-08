@@ -14,11 +14,22 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    # The Django admin is an extra, largely unneeded attack surface on a
+    # site whose real back office is /dashboard/. It is mounted only when
+    # explicitly enabled, so a default deploy has no /admin/ login page to
+    # probe, no admin-specific endpoints, and no chance of an admin session
+    # being the weak link. Set ENABLE_ADMIN=true in the environment to bring
+    # it back for local model work.
+    *(
+        [path('admin/', admin.site.urls)]
+        if settings.ENABLE_ADMIN
+        else []
+    ),
     path('dashboard/', include('portfolio.dashboard_urls')),
     path('', include('portfolio.urls')),
 ]

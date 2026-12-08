@@ -144,7 +144,7 @@
 
 {% block extra_js %}
 {% if web3forms_key %}
-<script>
+<script nonce="{{ request.csp_nonce }}">
 (function () {
     'use strict';
 

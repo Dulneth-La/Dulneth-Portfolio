@@ -20,7 +20,7 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c8ff4d'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='19' font-weight='bold' fill='%2304050a' text-anchor='middle'%3ED%3C/text%3E%3C/svg%3E">
 
     {# Enable JS-gated animations before first paint (avoids a flash of hidden content) #}
-    <script>document.documentElement.classList.add('js');</script>
+    <script nonce="{{ request.csp_nonce }}">document.documentElement.classList.add('js');</script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

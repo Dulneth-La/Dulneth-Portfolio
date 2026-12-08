@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.http import Http404
 from .models import Project, BlogPost, ContactMessage
 from .forms import ProjectForm, BlogPostForm
+from . import throttle
 
 
 def get_object_or_404(model, pk):
@@ -29,16 +30,59 @@ def dashboard_login(request):
     if request.user.is_authenticated:
         return redirect('dashboard_index')
     error = None
+    throttled_for = None
+
     if request.method == 'POST':
-        username = request.POST.get('username')
-        password = request.POST.get('password')
-        user = authenticate(request, username=username, password=password)
-        if user is not None:
-            login(request, user)
-            return redirect('dashboard_index')
+        username = (request.POST.get('username') or '').strip()
+        password = request.POST.get('password') or ''
+
+        # Two counters, both must be defeated to brute-force the account:
+        #
+        #   per-IP     -- stops one host hammering the endpoint. Spoofable
+        #                 via X-Forwarded-For, so it is only the first line.
+        #   per-user   -- stops an attacker rotating source addresses to
+        #                 target one account. Cannot be spoofed, and this is
+        #                 the counter that actually protects the password.
+        #
+        # Both are checked BEFORE authenticate() so a flood never reaches
+        # the password hasher (PBKDF2 is deliberately slow -- that is what
+        # makes it a free CPU-exhaustion vector if you let people trigger it
+        # unthrottled).
+        ip_limit, ip_window = throttle.configured('login_ip', 20, 300)
+        user_limit, user_window = throttle.configured('login_user', 10, 300)
+
+        # None = no trustworthy per-client address (behind the proxy without
+        # X-Forwarded-For). The per-user counter still runs, so password
+        # guessing stays limited even then.
+        ip = throttle.client_ip(request)
+
+        try:
+            if ip is not None:
+                throttle.attempt('login_ip', ip, ip_limit, ip_window)
+            if username:
+                throttle.attempt('login_user', username.lower(), user_limit, user_window)
+        except throttle.RateLimitExceeded as exc:
+            throttled_for = exc.retry_after
+            error = (
+                f'Too many attempts. Try again in {exc.retry_after} seconds.'
+            )
         else:
+            user = authenticate(request, username=username, password=password)
+            if user is not None:
+                # A correct password ends the guessing -- clear both counters
+                # so the owner is not locked out by their own earlier typos.
+                if ip is not None:
+                    throttle.reset('login_ip', ip, ip_window)
+                if username:
+                    throttle.reset('login_user', username.lower(), user_window)
+                login(request, user)
+                return redirect('dashboard_index')
             error = 'Invalid username or password.'
-    return render(request, 'dashboard/login.html', {'error': error})
+
+    return render(request, 'dashboard/login.html', {
+        'error': error,
+        'throttled_for': throttled_for,
+    })
 
 
 @login_required

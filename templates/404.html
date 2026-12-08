@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -47,7 +48,9 @@
 
             <div class="err__actions">
                 <a class="err__btn err__btn--primary" href="/">← Return home</a>
-                <button class="err__btn" type="button" onclick="(history.length &gt; 1) ? history.back() : location.assign('/')">Go back</button>
+                {# Behaviour lives in static/js/error.js -- inline onclick is
+                   blocked by our CSP (see config/middleware.py). #}
+                <button class="err__btn" type="button" data-err-action="back">Go back</button>
                 <a class="err__btn" href="/blog/">Read the blog</a>
             </div>
         </div>
@@ -57,5 +60,8 @@
             <a href="/contact/">Report a broken link</a>
         </p>
     </main>
+    {# External, same-origin: allowed by script-src 'self' with no nonce, so
+       this page still works when rendered with an empty context. #}
+    <script src="{% static 'js/error.js' %}"></script>
 </body>
 </html>
