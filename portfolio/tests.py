@@ -444,6 +444,26 @@ try:
     _check('404 has no inline onclick', 'onclick=' not in err_body)
     _check('404 loads the external error.js', 'error.js' in err_body)
 
+    # ---------------------------------------------------- template leakage
+    # Django's lexer compiles tag_re WITHOUT re.DOTALL, so a {# ... #}
+    # comment that wraps onto a second line never matches and is printed
+    # onto the page verbatim -- which is how a comment ended up visible on
+    # the 2FA setup screen, dragging an <img> inside it into the DOM. Any
+    # surviving opener is an authoring mistake, so assert none do.
+    print('\n--- no template syntax leaks into rendered pages ---')
+    _leak_markers = ('{#', '{%', '{{')
+    for _page in ('/', '/about/', '/projects/', '/blog/', '/contact/',
+                  '/this-route-does-not-exist/'):
+        _html = client.get(_page).content.decode('utf-8', 'replace')
+        _leaks = [m for m in _leak_markers if m in _html]
+        _check(f'{_page} renders with no template syntax'
+               + (f' -- leaked {",".join(_leaks)}' if _leaks else ''),
+               not _leaks)
+    _leaks = [m for m in _leak_markers if m in render_to_string('500.html')]
+    _check('500.html renders with no template syntax'
+           + (f' -- leaked {",".join(_leaks)}' if _leaks else ''),
+           not _leaks)
+
     print('\n--- admin surface disabled by default ---')
     resp = client.get('/admin/')
     _check('GET /admin/ -> 404 (ENABLE_ADMIN off)', resp.status_code == 404)
@@ -559,12 +579,16 @@ try:
     _body = r.content.decode('utf-8', 'replace')
     _check('setup page renders', r.status_code == 200)
     _check('setup page shows a QR code', '<svg' in _body)
+    _leaks = [m for m in ('{#', '{%', '{{') if m in _body]
+    _check('setup page leaks no template syntax'
+           + (f' -- leaked {",".join(_leaks)}' if _leaks else ''),
+           not _leaks)
 
     # The QR is inline SVG, not an <img> to a PNG or a data: URI -- that is
     # what lets the strict CSP keep img-src as it is. Assert the markup is
     # clean so a future segno upgrade that emitted <style> would fail here
     # instead of silently being blocked in the browser.
-    _qr = _re.search(r'<div class="two-factor-qr">(.*?)</div>', _body, _re.S)
+    _qr = _re.search(r'<div class="enrol__qr">(.*?)</div>', _body, _re.S)
     _check('QR markup captured', bool(_qr))
     if _qr:
         _svg = _qr.group(1)

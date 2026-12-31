@@ -58,8 +58,7 @@
 
             <div class="err__actions">
                 <a class="err__btn err__btn--primary" href="/">← Return home</a>
-                {# Inline onclick is blocked by our CSP; behaviour is in
-                   static/js/error.js, which loads without a nonce. #}
+                {# Inline onclick is blocked by our CSP; behaviour lives in static/js/error.js, which needs no nonce. #}
                 <button class="err__btn" type="button" data-err-action="reload">Try again</button>
                 <a class="err__btn" href="/contact/">Contact me</a>
             </div>

@@ -3332,61 +3332,255 @@ input.dash-checkbox:checked::after {
     border-color: rgba(255, 176, 32, 0.32);
 }
 
-/* --- two-factor enrolment --- */
-.two-factor-grid {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: clamp(22px, 3vw, 38px);
-    align-items: start;
+/* --- two-factor enrolment ------------------------------------------- */
+/* Two panels side by side: the pairing material on the left, the code field
+   on the right. Nothing is nested inside a third card, so the QR never
+   pushes the form below the fold on a laptop. */
+.enrol {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 1040px;
 }
 
-@media (max-width: 640px) {
-    .two-factor-grid {
+.enrol__lede {
+    margin: 0;
+    font-family: var(--f-mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--tx-3);
+}
+
+.enrol__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(16px, 2.2vw, 26px);
+    align-items: stretch;
+}
+
+@media (max-width: 880px) {
+    .enrol__grid {
         grid-template-columns: 1fr;
     }
+}
+
+.enrol__panel {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: clamp(20px, 2.6vw, 30px);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+}
+
+.enrol__head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+
+.enrol__num {
+    flex: none;
+    font-family: var(--f-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1;
+    color: var(--lime);
+    background: rgba(200, 255, 77, 0.08);
+    border: 1px solid var(--line-lime);
+    border-radius: 5px;
+    padding: 7px 8px;
+}
+
+.enrol__head h2 {
+    margin: 0;
+    font-size: clamp(17px, 1.7vw, 20px);
+    letter-spacing: -0.01em;
+    color: var(--tx-1);
+}
+
+.enrol__head p {
+    margin: 8px 0 0;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--tx-2);
+}
+
+.enrol__head strong {
+    color: var(--tx-1);
+    font-weight: 600;
 }
 
 /* The QR is inline SVG, not an <img>: it has to sit on white because the
    modules are drawn in black and a transparent background would put them
    straight onto the dark panel, where no camera can read them. */
-.two-factor-qr {
-    display: inline-block;
-    padding: 12px;
+.enrol__qr {
+    align-self: center;
+    padding: 14px;
     background: #ffffff;
     border-radius: var(--r-sm);
     line-height: 0;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1),
+                0 18px 40px rgba(0, 0, 0, 0.45);
 }
 
-.two-factor-qr svg {
-    width: 240px;
-    height: 240px;
+.enrol__qr svg {
+    display: block;
+    width: clamp(184px, 20vw, 236px);
+    height: clamp(184px, 20vw, 236px);
     image-rendering: pixelated;
 }
 
-.two-factor-secret {
-    display: block;
+.enrol__alt {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0;
     font-family: var(--f-mono);
-    font-size: 15px;
-    letter-spacing: 0.14em;
-    word-break: break-all;
-    color: var(--lime);
-    background: rgba(200, 255, 77, 0.06);
-    border: 1px dashed rgba(200, 255, 77, 0.4);
+    font-size: 10.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--tx-3);
+}
+
+.enrol__alt::before,
+.enrol__alt::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+}
+
+.enrol__key {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 12px 12px 15px;
+    background: rgba(200, 255, 77, 0.05);
+    border: 1px dashed rgba(200, 255, 77, 0.36);
     border-radius: var(--r-sm);
-    padding: 13px 16px;
+}
+
+.enrol__key code {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--f-mono);
+    font-size: clamp(12px, 1.4vw, 14.5px);
+    letter-spacing: 0.12em;
+    color: var(--lime);
+    word-break: break-all;
     user-select: all;
 }
 
-.two-factor-steps {
-    margin: 0;
-    padding-left: 20px;
+.enrol__copy {
+    flex: none;
+    font-family: var(--f-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     color: var(--tx-2);
-    line-height: 1.85;
-    font-size: 14.5px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--line-2);
+    border-radius: 5px;
+    padding: 8px 12px;
+    cursor: pointer;
+    transition: color var(--t), border-color var(--t), background var(--t);
 }
 
-.two-factor-steps li + li {
-    margin-top: 6px;
+.enrol__copy:hover {
+    color: var(--lime);
+    border-color: var(--line-lime);
+    background: rgba(200, 255, 77, 0.08);
+}
+
+.enrol__copy[data-state='done'] {
+    color: var(--lime);
+    border-color: var(--line-lime);
+}
+
+.enrol__form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.enrol__label {
+    font-family: var(--f-mono);
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--tx-3);
+}
+
+/* A single oversized field: the code is the only thing this panel asks for,
+   so it gets the whole width rather than sitting in a 40px input. */
+.enrol__code {
+    width: 100%;
+    padding: 20px 16px;
+    font-family: var(--f-mono);
+    font-size: clamp(26px, 3.6vw, 36px);
+    font-weight: 700;
+    letter-spacing: 0.3em;
+    text-align: center;
+    text-indent: 0.3em;
+    color: var(--tx-1);
+    background: rgba(255, 255, 255, 0.028);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    transition: border-color var(--t), background var(--t), box-shadow var(--t);
+    appearance: none;
+}
+
+.enrol__code::placeholder {
+    color: rgba(255, 255, 255, 0.15);
+}
+
+.enrol__code:hover {
+    border-color: var(--line-2);
+}
+
+.enrol__code:focus {
+    outline: none;
+    border-color: var(--line-lime);
+    background: rgba(200, 255, 77, 0.03);
+    box-shadow: 0 0 0 3px rgba(200, 255, 77, 0.1);
+}
+
+/* Two buttons: side by side when the panel is wide enough, stacked and
+   full-width when it is not. flex-grow makes each one fill its own line, so
+   the wrapped case never leaves a short Cancel stranded next to a long
+   primary. */
+.enrol__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.enrol__actions > * {
+    flex: 1 1 auto;
+    min-width: max-content;
+}
+
+.enrol__note {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.75;
+    color: var(--tx-3);
+}
+
+.enrol__note strong {
+    color: var(--tx-2);
+    font-weight: 600;
+}
+
+/* Pinned to the bottom of the panel so both columns end flush. */
+.enrol__note--foot {
+    margin-top: auto;
+    padding-top: 18px;
+    border-top: 1px dashed var(--line);
 }
 
 .two-factor-codes {

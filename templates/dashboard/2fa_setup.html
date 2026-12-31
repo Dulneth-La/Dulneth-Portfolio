@@ -5,68 +5,125 @@
 
 {% block dash_content %}
 
-<div class="dash-form-card">
+{# Keep every comment in this file on ONE line: Django's lexer compiles #}
+{# tag_re without re.DOTALL, so a comment that wraps is printed as text. #}
+
+<div class="enrol">
+
+    <p class="enrol__lede">
+        // two steps, about thirty seconds &mdash; your password stops being
+        enough on its own once this is on.
+    </p>
 
     {% if error %}
     <div class="dash-alert dash-alert--error" role="alert">{{ error }}</div>
     {% endif %}
 
-    <div class="two-factor-grid">
+    <div class="enrol__grid">
 
-        <div>
-            {# Inline SVG, generated server-side by segno. No <img> request and
-               no data: URI, so the strict CSP needs no extra allowance. #}
-            <div class="two-factor-qr">{{ qr_svg|safe }}</div>
-        </div>
-
-        <div>
-            <div class="dash-section" style="padding-top:0">
-                <div class="dash-section__head">
-                    <h2 class="dash-section__title">1. Scan this code</h2>
+        {# ------------------------------------------------ pair the app #}
+        <section class="enrol__panel">
+            <header class="enrol__head">
+                <span class="enrol__num" aria-hidden="true">01</span>
+                <div>
+                    <h2>Pair your app</h2>
+                    <p>
+                        Open <strong>Google Authenticator</strong> (or any TOTP
+                        app), tap <strong>+</strong> &rarr;
+                        <strong>Scan a QR code</strong>, then point it at the
+                        square below.
+                    </p>
                 </div>
-                <ol class="two-factor-steps">
-                    <li>Open <strong>Google Authenticator</strong> (or any TOTP app).</li>
-                    <li>Tap <strong>+</strong> &rarr; <strong>Scan a QR code</strong>.</li>
-                    <li>Point the camera at the square on the left.</li>
-                </ol>
-            </div>
+            </header>
 
-            <div class="dash-section">
-                <div class="dash-section__head">
-                    <h2 class="dash-section__title">2. Or enter the key</h2>
-                </div>
-                <p class="dash-empty" style="margin:0 0 12px">
-                    No camera? Add the account manually and paste this key.
-                </p>
-                <code class="two-factor-secret">{{ secret }}</code>
-            </div>
+            {# Inline SVG generated server-side by segno: no <img> request, no #}
+            {# data: URI, so the strict CSP needs no extra img-src allowance. #}
+            <div class="enrol__qr">{{ qr_svg|safe }}</div>
 
-            <div class="dash-section">
-                <div class="dash-section__head">
-                    <h2 class="dash-section__title">3. Confirm it works</h2>
-                </div>
-                <form method="POST" class="dash-form">
-                    {% csrf_token %}
-                    <div class="dash-field">
-                        <label for="code">6-digit code from your app</label>
-                        <input type="text" id="code" name="code" class="dash-input"
-                               placeholder="e.g. 482913"
-                               autocomplete="one-time-code" inputmode="numeric"
-                               maxlength="6" required autofocus>
-                    </div>
-                    <div class="dash-form-actions">
-                        <a href="{% url 'dashboard_security' %}" class="btn btn--ghost">Cancel</a>
-                        <button type="submit" class="btn btn--primary">
-                            Enable two-factor
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                        </button>
-                    </div>
-                </form>
+            <p class="enrol__alt"><span>No camera? Enter the key by hand</span></p>
+
+            <div class="enrol__key">
+                <code id="enrol-key">{{ secret }}</code>
+                <button type="button" class="enrol__copy" data-copy-key>Copy</button>
             </div>
-        </div>
+            <p class="enrol__note">
+                Type it into the app as the account key. Spaces and letter
+                case don't matter.
+            </p>
+        </section>
+
+        {# --------------------------------------------- confirm it works #}
+        <section class="enrol__panel">
+            <header class="enrol__head">
+                <span class="enrol__num" aria-hidden="true">02</span>
+                <div>
+                    <h2>Confirm it works</h2>
+                    <p>
+                        Enter the six digits the app is showing right now.
+                        They refresh every 30 seconds, so don't wait on it.
+                    </p>
+                </div>
+            </header>
+
+            <form method="post" class="enrol__form">
+                {% csrf_token %}
+
+                <label class="enrol__label" for="code">Authenticator code</label>
+                <input class="enrol__code" id="code" name="code" type="text"
+                       placeholder="000000" required autofocus
+                       autocomplete="one-time-code" inputmode="numeric"
+                       pattern="[0-9]*" maxlength="6">
+
+                <div class="enrol__actions">
+                    <button type="submit" class="btn btn--primary btn--lg">
+                        Enable two-factor
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                    </button>
+                    <a class="btn btn--ghost btn--lg" href="{% url 'dashboard_security' %}">Cancel</a>
+                </div>
+            </form>
+
+            <p class="enrol__note enrol__note--foot">
+                Enabling issues <strong>10 backup codes</strong>, shown exactly
+                once. Save them &mdash; they are the only way back in if the
+                phone is gone.
+            </p>
+        </section>
 
     </div>
-
 </div>
 
+{% endblock %}
+
+{% block dash_scripts %}
+<script nonce="{{ request.csp_nonce }}">
+    // Copy the manual-entry key, and strip anything non-numeric out of the
+    // code field. Both are wired up here rather than with inline handlers,
+    // because script-src only allows 'self' plus this nonce.
+    (function () {
+        var copy = document.querySelector('[data-copy-key]');
+        if (copy) {
+            copy.addEventListener('click', function () {
+                var key = document.getElementById('enrol-key');
+                if (!key || !navigator.clipboard) { return; }
+                navigator.clipboard.writeText(key.textContent.replace(/\s+/g, '')).then(function () {
+                    copy.textContent = 'Copied';
+                    copy.setAttribute('data-state', 'done');
+                    setTimeout(function () {
+                        copy.textContent = 'Copy';
+                        copy.removeAttribute('data-state');
+                    }, 1600);
+                });
+            });
+        }
+
+        var code = document.getElementById('code');
+        if (code) {
+            code.addEventListener('input', function () {
+                var clean = code.value.replace(/[^0-9]/g, '').slice(0, 6);
+                if (clean !== code.value) { code.value = clean; }
+            });
+        }
+    })();
+</script>
 {% endblock %}
