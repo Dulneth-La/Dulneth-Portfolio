@@ -10,7 +10,10 @@ Markdown==3.10.3
 # nh3 (Rust Ammonia bindings) -- bleach is deprecated/EOL.
 nh3==0.2.21
 python-dotenv==1.2.3
-sqlparse==0.6.0
+# 0.6.1 fixes CVE-2026-112307 (denial of service via a pathological SQL
+# string). Django depends on sqlparse, so pin the patched release explicitly
+# rather than leaving it to the resolver.
+sqlparse==0.6.1
 tzdata==2026.3
 
 # MongoDB backend for Django 6.1 (maintained successor to djongo)
