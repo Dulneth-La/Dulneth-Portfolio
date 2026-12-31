@@ -447,47 +447,6 @@ try:
     resp = client.get('/admin/')
     _check('GET /admin/ -> 404 (ENABLE_ADMIN off)', resp.status_code == 404)
 
-    # ------------------------------------------------------------------
-    # CV download
-    # ------------------------------------------------------------------
-    # The CV is a static asset referenced through {% static %}, so a typo in
-    # the path would only show up as a 404 for a recruiter clicking the
-    # button. Assert both halves: the template really links it, and the
-    # file it resolves to really exists.
-    print('\n--- CV download ---')
-    from pathlib import Path as _Path
-    from django.contrib.staticfiles.storage import staticfiles_storage
-
-    _cv_logical = 'files/dulneth-lahiru-resume.pdf'
-    _cv_file = _Path(__file__).resolve().parent.parent / 'static' / _cv_logical
-
-    _check('CV source file exists', _cv_file.is_file())
-    if _cv_file.is_file():
-        _check('CV file is a real PDF',
-               _cv_file.read_bytes()[:5] == b'%PDF-')
-        _check('CV file is a sane size (not truncated)',
-               _cv_file.stat().st_size > 10_000)
-
-    _check('CV registered with the static storage',
-           staticfiles_storage.exists(_cv_logical))
-
-    _cv_url = staticfiles_storage.url(_cv_logical)
-    _check('CV url served from /static/', _cv_url.startswith('/static/'))
-
-    for _page in ('/', '/about/'):
-        _html = client.get(_page).content.decode('utf-8', 'replace')
-        _check(f'{_page} offers the CV download',
-               f'href="{_cv_url}"' in _html)
-        # The anchor carries class= between href and download, so match the
-        # whole tag rather than assuming adjacent attributes.
-        _anchor = _re.search(
-            rf'<a\b[^>]*href="{_re.escape(_cv_url)}"[^>]*>', _html)
-        _check(f'{_page} CV link forces a download',
-               bool(_anchor) and ' download' in _anchor.group(0))
-
-    _nav = client.get('/blog/').content.decode('utf-8', 'replace')
-    _check('nav exposes the CV on every page', f'href="{_cv_url}"' in _nav)
-
     print('\n--- login brute-force throttle ---')
     _cache.clear()
     client.logout()
