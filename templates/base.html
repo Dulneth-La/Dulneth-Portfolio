@@ -56,6 +56,7 @@
                 <a href="{% url 'about' %}" class="nav__link{% if request.resolver_match.url_name == 'about' %} is-active{% endif %}">whoami</a>
                 <a href="{% url 'projects' %}" class="nav__link{% if request.resolver_match.url_name == 'projects' %} is-active{% endif %}">projects</a>
                 <a href="{% url 'blog_list' %}" class="nav__link{% if 'blog' in request.path %} is-active{% endif %}">blog</a>
+                <a href="{% static 'files/dulneth-lahiru-resume.pdf' %}" class="nav__link" download>cv</a>
             </nav>
 
             <div class="nav__right">
@@ -78,6 +79,7 @@
         <a href="{% url 'projects' %}" class="{% if request.resolver_match.url_name == 'projects' %}is-active{% endif %}">projects <span>03</span></a>
         <a href="{% url 'blog_list' %}" class="{% if 'blog' in request.path %}is-active{% endif %}">blog <span>04</span></a>
         <a href="{% url 'contact' %}" class="{% if request.resolver_match.url_name == 'contact' %}is-active{% endif %}">contact <span>05</span></a>
+        <a href="{% static 'files/dulneth-lahiru-resume.pdf' %}" download>cv <span>06</span></a>
     </div>
 
 
@@ -111,6 +113,7 @@
                         <li><a href="{% url 'projects' %}">Projects</a></li>
                         <li><a href="{% url 'blog_list' %}">Blog</a></li>
                         <li><a href="{% url 'contact' %}">Contact</a></li>
+                        <li><a href="{% static 'files/dulneth-lahiru-resume.pdf' %}" download>CV</a></li>
                     </ul>
                 </div>
 
@@ -128,10 +131,6 @@
 
             <div class="footer__bottom">
                 <p>&copy; {% now "Y" %} Dulneth Lahiru. All rights reserved.</p>
-                <p>
-                    <span class="mono">Django</span> · <span class="mono">MongoDB</span> ·
-                    <span class="mono">Render</span>
-                </p>
             </div>
 
         </div>
