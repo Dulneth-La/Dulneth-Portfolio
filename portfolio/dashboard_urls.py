@@ -4,6 +4,13 @@ from . import dashboard_views
 urlpatterns = [
     path('login/', dashboard_views.dashboard_login, name='dashboard_login'),
     path('logout/', dashboard_views.dashboard_logout, name='dashboard_logout'),
+    # Second factor. `verify/` sits OUTSIDE @login_required on purpose: the
+    # password has been checked but login() has not run yet, so the browser
+    # is still anonymous when it lands here.
+    path('verify/', dashboard_views.dashboard_2fa_verify, name='dashboard_2fa_verify'),
+    path('security/', dashboard_views.dashboard_security, name='dashboard_security'),
+    path('security/setup/', dashboard_views.dashboard_2fa_setup, name='dashboard_2fa_setup'),
+    path('security/disable/', dashboard_views.dashboard_2fa_disable, name='dashboard_2fa_disable'),
     path('', dashboard_views.dashboard_index, name='dashboard_index'),
     path('projects/', dashboard_views.project_list, name='dashboard_project_list'),
     path('projects/new/', dashboard_views.project_create, name='dashboard_project_create'),

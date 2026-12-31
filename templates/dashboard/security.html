@@ -1,0 +1,92 @@
+{% extends 'dashboard/base.html' %}
+
+{% block dash_title %}Security{% endblock %}
+{% block dash_heading %}Security{% endblock %}
+
+{% block dash_content %}
+
+<div class="dash-form-card">
+
+    {% if notice %}
+    <div class="dash-alert dash-alert--ok" role="status">{{ notice }}</div>
+    {% endif %}
+
+    {% if error %}
+    <div class="dash-alert dash-alert--error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    {% if enabled %}
+    <div class="two-factor-status two-factor-status--on">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+        Two-factor authentication is on
+    </div>
+
+    <div class="dash-section">
+        <div class="dash-section__head">
+            <h2 class="dash-section__title">Sign-in protection</h2>
+        </div>
+        <p class="dash-empty" style="margin:0">
+            Signing in now needs your password <em>and</em> a 6-digit code from
+            Google Authenticator (or any TOTP app). Losing your phone is
+            recoverable with a backup code below.
+        </p>
+    </div>
+
+    {% if backup_codes %}
+    <div class="dash-alert dash-alert--warn" role="alert">
+        These backup codes are shown <strong>once</strong> and are not stored in
+        a readable form. Save them somewhere safe now &mdash; closing this page
+        means they are gone.
+    </div>
+    <div class="two-factor-codes">
+        {% for code in backup_codes %}<code>{{ code }}</code>{% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="dash-section">
+        <div class="dash-section__head">
+            <h2 class="dash-section__title">Turn it off</h2>
+        </div>
+        <form method="POST" action="{% url 'dashboard_2fa_disable' %}" class="dash-form">
+            {% csrf_token %}
+            <div class="dash-field">
+                <label for="disable-code">Current code</label>
+                <input type="text" id="disable-code" name="code" class="dash-input"
+                       placeholder="6-digit code or a backup code"
+                       autocomplete="one-time-code" inputmode="numeric"
+                       pattern="[0-9a-fA-F-]{6,24}" required autofocus>
+            </div>
+            <div class="dash-form-actions">
+                <a href="{% url 'dashboard_index' %}" class="btn btn--ghost">Cancel</a>
+                <button type="submit" class="btn btn--danger">Disable two-factor</button>
+            </div>
+        </form>
+    </div>
+
+    {% else %}
+    <div class="two-factor-status two-factor-status--off">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        Two-factor authentication is off
+    </div>
+
+    <div class="dash-section">
+        <div class="dash-section__head">
+            <h2 class="dash-section__title">Why turn it on</h2>
+        </div>
+        <p class="dash-empty" style="margin:0">
+            Your password is the only thing between the public internet and
+            this dashboard. With two-factor on, a leaked or guessed password is
+            not enough &mdash; the attacker also needs the code on your phone.
+        </p>
+        <div class="dash-form-actions" style="justify-content:flex-start;border-top:0;padding-top:18px">
+            <a href="{% url 'dashboard_2fa_setup' %}" class="btn btn--primary btn--lg">
+                Set up Google Authenticator
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </a>
+        </div>
+    </div>
+    {% endif %}
+
+</div>
+
+{% endblock %}

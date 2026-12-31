@@ -20,6 +20,16 @@ tzdata==2026.3
 django-mongodb-backend==6.1.*
 pymongo>=4.7,<5.0
 
+# Two-factor sign-in for /dashboard/ (RFC 6238 TOTP, Google Authenticator).
+# Both are pure-Python (py3-none-any) with zero runtime dependencies, so the
+# Render build pulls nothing compiled and -- crucially -- neither drags in
+# Pillow, which would be a large native dependency for one QR code.
+#   pyotp  -- generates and verifies the time-based codes
+#   segno  -- renders the enrolment QR as inline SVG, so no <img> request is
+#             needed and the CSP does not have to open img-src to anything
+pyotp==2.12.5
+segno==1.6.6
+
 # Production server + static file serving
 gunicorn>=23.0
 whitenoise==6.12.0

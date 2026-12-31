@@ -1,11 +1,11 @@
 from django.shortcuts import render, redirect, get_object_or_404 as _django_get_object_or_404
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import Http404
-from .models import Project, BlogPost, ContactMessage
+from .models import Project, BlogPost, ContactMessage, TwoFactor
 from .forms import ProjectForm, BlogPostForm
-from . import throttle
+from . import throttle, twofactor
 
 
 def get_object_or_404(model, pk):
@@ -75,6 +75,19 @@ def dashboard_login(request):
                     throttle.reset('login_ip', ip, ip_window)
                 if username:
                     throttle.reset('login_user', username.lower(), user_window)
+
+                # Second factor. The password is correct, but the account has
+                # TOTP enabled, so login() is deliberately NOT called yet:
+                # only the password-verified username is written to the
+                # session and the browser is sent to the code screen. The
+                # session stays anonymous -- every @login_required view still
+                # refuses -- until the code proves possession of the phone.
+                if TwoFactor.objects.filter(
+                    username=user.username, enabled=True
+                ).exists():
+                    twofactor.set_pending(request, user.username, user.backend)
+                    return redirect('dashboard_2fa_verify')
+
                 login(request, user)
                 return redirect('dashboard_index')
             error = 'Invalid username or password.'
@@ -89,6 +102,197 @@ def dashboard_login(request):
 def dashboard_logout(request):
     logout(request)
     return redirect('dashboard_login')
+
+
+# ---- Two-factor authentication -------------------------------------------
+#
+# Four views, in the order they are hit:
+#
+#   setup     authenticated  -- scan the QR, confirm a code, get backup codes
+#   verify    anonymous      -- second step of sign-in, between password and
+#                               session. Deliberately not @login_required:
+#                               the whole point is that login() has not run.
+#   security  authenticated  -- status page, one-time backup codes, disable
+#   disable   authenticated  -- POST only, and still needs a valid code
+
+def _security_context(request, error=None):
+    """Context for dashboard/security.html, popping any one-time material."""
+    record = TwoFactor.objects.filter(
+        username=request.user.username, enabled=True
+    ).first()
+    return {
+        'enabled': record is not None,
+        'error': error,
+        # Shown exactly once, on the first render after enrolment. Popping
+        # (rather than reading) means a refresh cannot show them again.
+        'backup_codes': request.session.pop('_2fa_backup_codes', None),
+        'notice': request.session.pop('_2fa_notice', None),
+    }
+
+
+@login_required
+def dashboard_security(request):
+    return render(request, 'dashboard/security.html', _security_context(request))
+
+
+@login_required
+def dashboard_2fa_setup(request):
+    username = request.user.username
+    existing = TwoFactor.objects.filter(username=username).first()
+    if existing and existing.enabled:
+        return redirect('dashboard_security')
+
+    error = None
+    # The secret is generated on the first GET and parked in the session, so
+    # a refresh (or an accidental back-navigation) does not invalidate the QR
+    # the owner has already scanned.
+    secret = request.session.get('_2fa_setup_secret')
+
+    if request.method == 'POST':
+        code = (request.POST.get('code') or '').strip()
+        if not secret:
+            # Nothing to verify against -- session was lost or cleared.
+            return redirect('dashboard_2fa_setup')
+
+        if not twofactor.verify_totp(secret, code):
+            error = ('That code is not valid. Check that your phone clock is '
+                     'automatic, then try the next code.')
+        else:
+            plaintext, storage = twofactor.new_backup_codes()
+            if existing:
+                existing.secret = secret
+                existing.enabled = True
+                existing.backup_codes = storage
+                existing.save(update_fields=['secret', 'enabled', 'backup_codes'])
+            else:
+                TwoFactor.objects.create(
+                    username=username, secret=secret,
+                    enabled=True, backup_codes=storage,
+                )
+            request.session.pop('_2fa_setup_secret', None)
+            request.session['_2fa_backup_codes'] = plaintext
+            return redirect('dashboard_security')
+    elif not secret:
+        secret = twofactor.new_secret()
+        request.session['_2fa_setup_secret'] = secret
+
+    return render(request, 'dashboard/2fa_setup.html', {
+        'secret': secret,
+        'qr_svg': twofactor.qr_svg(twofactor.otpauth_uri(secret, username)),
+        'error': error,
+    })
+
+
+def dashboard_2fa_verify(request):
+    """The code screen. Anonymous by design -- see the note above."""
+    if request.user.is_authenticated:
+        return redirect('dashboard_index')
+
+    username = twofactor.pending_username(request)
+    if username is None:
+        # No password-verified session, or it aged out. Sending them back to
+        # the password prompt is the only safe answer; a code on its own must
+        # never be enough to open a session.
+        return redirect('dashboard_login')
+
+    error = None
+    throttled_for = None
+
+    if request.method == 'POST':
+        code = (request.POST.get('code') or '').strip()
+        limit, window = throttle.configured('two_factor', 10, 300)
+
+        # Throttled BEFORE verification. A 6-digit code is a 1-in-10^6 guess,
+        # which is only safe if guessing is expensive; without this the
+        # password alone would let anyone walk the code in.
+        try:
+            throttle.attempt('two_factor', username.lower(), limit, window)
+        except throttle.RateLimitExceeded as exc:
+            throttled_for = exc.retry_after
+            error = f'Too many attempts. Try again in {exc.retry_after} seconds.'
+        else:
+            record = TwoFactor.objects.filter(
+                username=username, enabled=True
+            ).first()
+            if record is None:
+                # 2FA was switched off between the password check and now.
+                twofactor.clear_pending(request)
+                return redirect('dashboard_login')
+
+            ok = twofactor.verify_totp(record.secret, code)
+            if not ok:
+                matched = twofactor.check_backup(record.backup_codes, code)
+                if matched:
+                    ok = True
+                    # Burn the code so it cannot be replayed later.
+                    record.backup_codes = twofactor.consume_backup(
+                        record.backup_codes, matched)
+                    record.save(update_fields=['backup_codes'])
+
+            if ok:
+                backend = (request.session.get('_2fa_backend')
+                           or 'django.contrib.auth.backends.ModelBackend')
+                twofactor.clear_pending(request)
+                try:
+                    user = get_user_model().objects.get(username=username)
+                except get_user_model().DoesNotExist:
+                    return redirect('dashboard_login')
+                login(request, user, backend=backend)
+                throttle.reset('two_factor', username.lower(), window)
+                return redirect('dashboard_index')
+
+            error = 'Invalid code. Open your authenticator app and try again.'
+
+    return render(request, 'dashboard/2fa_verify.html', {
+        'username': username,
+        'error': error,
+        'throttled_for': throttled_for,
+    })
+
+
+@login_required
+def dashboard_2fa_disable(request):
+    if request.method != 'POST':
+        return redirect('dashboard_security')
+
+    username = request.user.username
+    record = TwoFactor.objects.filter(username=username, enabled=True).first()
+    if record is None:
+        return redirect('dashboard_security')
+
+    code = (request.POST.get('code') or '').strip()
+    limit, window = throttle.configured('two_factor', 10, 300)
+
+    # A stolen dashboard session must not be able to grind out the code that
+    # would let it switch 2FA off for good -- that is the difference between
+    # a contained session theft and permanent account takeover.
+    try:
+        throttle.attempt('two_factor', username.lower(), limit, window)
+    except throttle.RateLimitExceeded as exc:
+        return render(request, 'dashboard/security.html', _security_context(
+            request,
+            error=f'Too many attempts. Try again in {exc.retry_after} seconds.',
+        ))
+
+    ok = twofactor.verify_totp(record.secret, code)
+    if not ok:
+        matched = twofactor.check_backup(record.backup_codes, code)
+        if matched:
+            ok = True
+            record.backup_codes = twofactor.consume_backup(
+                record.backup_codes, matched)
+            record.save(update_fields=['backup_codes'])
+
+    if not ok:
+        return render(request, 'dashboard/security.html', _security_context(
+            request, error='That code is not valid. Two-factor is still on.'))
+
+    record.delete()
+    request.session.pop('_2fa_setup_secret', None)
+    request.session.pop('_2fa_backup_codes', None)
+    throttle.reset('two_factor', username.lower(), window)
+    request.session['_2fa_notice'] = 'Two-factor authentication is now off.'
+    return redirect('dashboard_security')
 
 
 @login_required

@@ -1,0 +1,72 @@
+{% extends 'dashboard/base.html' %}
+
+{% block dash_title %}Set up two-factor{% endblock %}
+{% block dash_heading %}Set up two-factor{% endblock %}
+
+{% block dash_content %}
+
+<div class="dash-form-card">
+
+    {% if error %}
+    <div class="dash-alert dash-alert--error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <div class="two-factor-grid">
+
+        <div>
+            {# Inline SVG, generated server-side by segno. No <img> request and
+               no data: URI, so the strict CSP needs no extra allowance. #}
+            <div class="two-factor-qr">{{ qr_svg|safe }}</div>
+        </div>
+
+        <div>
+            <div class="dash-section" style="padding-top:0">
+                <div class="dash-section__head">
+                    <h2 class="dash-section__title">1. Scan this code</h2>
+                </div>
+                <ol class="two-factor-steps">
+                    <li>Open <strong>Google Authenticator</strong> (or any TOTP app).</li>
+                    <li>Tap <strong>+</strong> &rarr; <strong>Scan a QR code</strong>.</li>
+                    <li>Point the camera at the square on the left.</li>
+                </ol>
+            </div>
+
+            <div class="dash-section">
+                <div class="dash-section__head">
+                    <h2 class="dash-section__title">2. Or enter the key</h2>
+                </div>
+                <p class="dash-empty" style="margin:0 0 12px">
+                    No camera? Add the account manually and paste this key.
+                </p>
+                <code class="two-factor-secret">{{ secret }}</code>
+            </div>
+
+            <div class="dash-section">
+                <div class="dash-section__head">
+                    <h2 class="dash-section__title">3. Confirm it works</h2>
+                </div>
+                <form method="POST" class="dash-form">
+                    {% csrf_token %}
+                    <div class="dash-field">
+                        <label for="code">6-digit code from your app</label>
+                        <input type="text" id="code" name="code" class="dash-input"
+                               placeholder="e.g. 482913"
+                               autocomplete="one-time-code" inputmode="numeric"
+                               maxlength="6" required autofocus>
+                    </div>
+                    <div class="dash-form-actions">
+                        <a href="{% url 'dashboard_security' %}" class="btn btn--ghost">Cancel</a>
+                        <button type="submit" class="btn btn--primary">
+                            Enable two-factor
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}

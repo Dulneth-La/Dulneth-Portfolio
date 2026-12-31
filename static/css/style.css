@@ -3320,6 +3320,122 @@ input.dash-checkbox:checked::after {
     border-color: rgba(255, 95, 86, 0.32);
 }
 
+.dash-alert--ok {
+    color: var(--lime);
+    background: rgba(200, 255, 77, 0.07);
+    border-color: rgba(200, 255, 77, 0.3);
+}
+
+.dash-alert--warn {
+    color: var(--amber);
+    background: rgba(255, 176, 32, 0.07);
+    border-color: rgba(255, 176, 32, 0.32);
+}
+
+/* --- two-factor enrolment --- */
+.two-factor-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: clamp(22px, 3vw, 38px);
+    align-items: start;
+}
+
+@media (max-width: 640px) {
+    .two-factor-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* The QR is inline SVG, not an <img>: it has to sit on white because the
+   modules are drawn in black and a transparent background would put them
+   straight onto the dark panel, where no camera can read them. */
+.two-factor-qr {
+    display: inline-block;
+    padding: 12px;
+    background: #ffffff;
+    border-radius: var(--r-sm);
+    line-height: 0;
+}
+
+.two-factor-qr svg {
+    width: 240px;
+    height: 240px;
+    image-rendering: pixelated;
+}
+
+.two-factor-secret {
+    display: block;
+    font-family: var(--f-mono);
+    font-size: 15px;
+    letter-spacing: 0.14em;
+    word-break: break-all;
+    color: var(--lime);
+    background: rgba(200, 255, 77, 0.06);
+    border: 1px dashed rgba(200, 255, 77, 0.4);
+    border-radius: var(--r-sm);
+    padding: 13px 16px;
+    user-select: all;
+}
+
+.two-factor-steps {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--tx-2);
+    line-height: 1.85;
+    font-size: 14.5px;
+}
+
+.two-factor-steps li + li {
+    margin-top: 6px;
+}
+
+.two-factor-codes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 9px;
+    margin: 16px 0 0;
+}
+
+.two-factor-codes code {
+    display: block;
+    font-family: var(--f-mono);
+    font-size: 14px;
+    letter-spacing: 0.08em;
+    text-align: center;
+    padding: 10px 8px;
+    color: var(--tx-1);
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm);
+    user-select: all;
+}
+
+.two-factor-status {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    font-family: var(--f-mono);
+    font-size: 13.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 15px 19px;
+    border: 1px solid;
+    border-radius: var(--r-sm);
+    margin-bottom: 22px;
+}
+
+.two-factor-status--on {
+    color: var(--lime);
+    background: rgba(200, 255, 77, 0.06);
+    border-color: rgba(200, 255, 77, 0.3);
+}
+
+.two-factor-status--off {
+    color: var(--tx-2);
+    background: rgba(255, 255, 255, 0.028);
+    border-color: var(--line);
+}
+
 /* --- delete confirm --- */
 .dash-delete-box {
     text-align: center;

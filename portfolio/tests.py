@@ -19,7 +19,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache
-from portfolio.models import Project, BlogPost, ContactMessage
+from portfolio.models import Project, BlogPost, ContactMessage, TwoFactor
 
 # Rate-limit counters (portfolio/throttle.py) live in the cache and persist
 # for the life of the process. The suite makes several login and contact
@@ -146,6 +146,7 @@ try:
         '/dashboard/blog/', '/dashboard/blog/new/',
         f'/dashboard/blog/{post.pk}/edit/', f'/dashboard/blog/{post.pk}/delete/',
         '/dashboard/messages/', '/dashboard/messages/999999/delete/',
+        '/dashboard/security/', '/dashboard/security/setup/',
     ]
     for path in dash_paths:
         resp = client.get(path)
@@ -513,6 +514,230 @@ try:
     ContactMessage.objects.filter(subject='Throttle probe').delete()
     _cache.clear()
 
+    # ------------------------------------------------------------------
+    # Two-factor authentication (RFC 6238 TOTP)
+    # ------------------------------------------------------------------
+    # The property that matters most here is the one that is easy to get
+    # wrong: a correct password must NOT produce an authenticated session
+    # when 2FA is on. Everything else (QR, backup codes, disable) is
+    # secondary to that gate, so it is asserted directly rather than
+    # inferred from a redirect.
+    import pyotp as _pyotp
+    from django.contrib.auth import get_user_model as _get_user_model
+    from portfolio import twofactor as _tf
+
+    _User = _get_user_model()
+    _2fa_name = '__smoke_2fa_user__'
+    _2fa_pass = '2fa-smoke-pass-123'
+
+    _2fa_user, _made = _User.objects.get_or_create(
+        username=_2fa_name, defaults=dict(is_staff=True),
+    )
+    if _made:
+        _2fa_user.set_password(_2fa_pass)
+        _2fa_user.save()
+        track(_2fa_user)
+
+    client.logout()
+    _cache.clear()
+
+    def _fresh_code(secret):
+        """A code that is guaranteed NOT to verify for ``secret``."""
+        candidate = _pyotp.TOTP(_pyotp.random_base32()).now()
+        while _pyotp.TOTP(secret).verify(candidate, valid_window=1):
+            candidate = _pyotp.TOTP(_pyotp.random_base32()).now()
+        return candidate
+
+    print('\n--- two-factor: enrolment ---')
+    client.login(username=_2fa_name, password=_2fa_pass)
+
+    r = client.get('/dashboard/security/')
+    _check('security page renders with 2FA off',
+           r.status_code == 200 and 'off' in r.content.decode('utf-8', 'replace').lower())
+
+    r = client.get('/dashboard/security/setup/')
+    _body = r.content.decode('utf-8', 'replace')
+    _check('setup page renders', r.status_code == 200)
+    _check('setup page shows a QR code', '<svg' in _body)
+
+    # The QR is inline SVG, not an <img> to a PNG or a data: URI -- that is
+    # what lets the strict CSP keep img-src as it is. Assert the markup is
+    # clean so a future segno upgrade that emitted <style> would fail here
+    # instead of silently being blocked in the browser.
+    _qr = _re.search(r'<div class="two-factor-qr">(.*?)</div>', _body, _re.S)
+    _check('QR markup captured', bool(_qr))
+    if _qr:
+        _svg = _qr.group(1)
+        _check('QR is inline SVG', _svg.strip().startswith('<svg'))
+        _check('QR carries no style attribute (CSP style-src)',
+               'style=' not in _svg and '<style' not in _svg)
+        _check('QR carries no script', '<script' not in _svg)
+
+    _secret = client.session.get('_2fa_setup_secret')
+    _check('enrolment secret parked in the session', bool(_secret))
+
+    _bad = _fresh_code(_secret)
+    r = client.post('/dashboard/security/setup/', {'code': _bad})
+    _body = r.content.decode('utf-8', 'replace')
+    _check('wrong enrolment code rejected',
+           r.status_code == 200 and 'not valid' in _body.lower())
+    _check('wrong code leaves 2FA off',
+           not TwoFactor.objects.filter(username=_2fa_name, enabled=True).exists())
+
+    # A refresh must not invalidate the QR the owner already scanned.
+    r = client.get('/dashboard/security/setup/')
+    _check('refresh keeps the same secret',
+           client.session.get('_2fa_setup_secret') == _secret)
+
+    _good = _pyotp.TOTP(_secret).now()
+    r = client.post('/dashboard/security/setup/', {'code': _good})
+    _check('correct code enrols 2FA', r.status_code == 302)
+
+    _rec = TwoFactor.objects.filter(username=_2fa_name).first()
+    _check('2FA row persisted and enabled',
+           _rec is not None and _rec.enabled is True)
+    if _rec:
+        track(_rec)
+        _check('stored secret matches the one shown', _rec.secret == _secret)
+        _hashes = [h for h in _rec.backup_codes.splitlines() if h.strip()]
+        _check('10 backup codes stored as 64-char digests',
+               len(_hashes) == 10 and all(len(h) == 64 for h in _hashes))
+
+    _codes = client.session.get('_2fa_backup_codes')
+    _check('10 plaintext backup codes issued',
+           isinstance(_codes, list) and len(_codes) == 10)
+    if _codes:
+        _check('plaintext backup codes NOT persisted',
+               _codes[0] not in (_rec.backup_codes if _rec else ''))
+
+    r = client.get('/dashboard/security/')
+    _body = r.content.decode('utf-8', 'replace')
+    _check('security page reports 2FA on', 'is on' in _body.lower())
+    _check('backup codes shown on the page', _codes and _codes[0] in _body)
+
+    r = client.get('/dashboard/security/')
+    _check('backup codes are shown only once',
+           _codes and _codes[0] not in r.content.decode('utf-8', 'replace'))
+
+    # ------------------------------------------------------- sign-in gate
+    print('\n--- two-factor: sign-in gate ---')
+    client.logout()
+    _cache.clear()
+
+    r = client.post('/dashboard/login/', {
+        'username': _2fa_name, 'password': _2fa_pass,
+    })
+    _loc = r.get('Location', '')
+    _check('password accepted -> sent to the code screen',
+           r.status_code == 302 and '/dashboard/verify/' in _loc)
+    _body = r.content.decode('utf-8', 'replace')
+    _check('password alone never renders the dashboard',
+           'dash-content' not in _body)
+
+    r = client.get('/dashboard/')
+    _check('session is STILL anonymous after a correct password',
+           r.status_code == 302 and '/dashboard/login/' in r.get('Location', ''))
+
+    _bad = _fresh_code(_secret)
+    r = client.post('/dashboard/verify/', {'code': _bad})
+    _body = r.content.decode('utf-8', 'replace')
+    _check('wrong 2FA code rejected',
+           r.status_code == 200 and 'invalid code' in _body.lower())
+    _check('wrong 2FA code does not authenticate',
+           client.get('/dashboard/').status_code == 302)
+
+    # Without a pending password step there is nothing to verify against, so
+    # the code screen must refuse outright -- a valid code on its own can
+    # never open a session.
+    client.logout()
+    r = client.post('/dashboard/verify/', {'code': _pyotp.TOTP(_secret).now()})
+    _check('verify without a password step refuses',
+           r.status_code == 302 and '/dashboard/login/' in r.get('Location', ''))
+
+    print('\n--- two-factor: code-guessing throttle ---')
+    client.logout()
+    _cache.clear()
+    client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    _bad = _fresh_code(_secret)
+    throttled = False
+    _attempts = 0
+    for _i in range(14):
+        _attempts += 1
+        r = client.post('/dashboard/verify/', {'code': _bad})
+        if 'Too many attempts' in r.content.decode('utf-8', 'replace'):
+            throttled = True
+            break
+    _check(f'2FA lockout engages (at attempt {_attempts})', throttled)
+    if throttled:
+        _check('lockout masks the code verdict',
+               'invalid code' not in r.content.decode('utf-8', 'replace').lower())
+
+    # ---------------------------------------------- successful verification
+    print('\n--- two-factor: verification + backup codes ---')
+    _cache.clear()
+    client.logout()
+    r = client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    _check('re-login reaches the code screen',
+           r.status_code == 302 and '/dashboard/verify/' in r.get('Location', ''))
+
+    _good = _pyotp.TOTP(_secret).now()
+    r = client.post('/dashboard/verify/', {'code': _good})
+    _check('correct code signs in',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+    _check('session authenticated after 2FA',
+           client.get('/dashboard/').status_code == 200)
+
+    # Backup code path -- and it must be consumed on use.
+    client.logout()
+    _cache.clear()
+    client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    r = client.post('/dashboard/verify/', {'code': _codes[0]})
+    _check('backup code signs in',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+    _check('session authenticated via backup code',
+           client.get('/dashboard/').status_code == 200)
+
+    _rec = TwoFactor.objects.filter(username=_2fa_name).first()
+    _check('used backup code is burned',
+           _rec is not None and _tf.hash_backup(_codes[0]) not in _rec.backup_codes)
+
+    client.logout()
+    client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    r = client.post('/dashboard/verify/', {'code': _codes[0]})
+    _check('burned backup code is refused',
+           'invalid code' in r.content.decode('utf-8', 'replace').lower())
+
+    # --------------------------------------------------------------- disable
+    print('\n--- two-factor: disable ---')
+    _cache.clear()
+    client.logout()
+    client.login(username=_2fa_name, password=_2fa_pass)
+
+    r = client.get('/dashboard/security/')
+    _check('security page offers a disable form',
+           'Disable two-factor' in r.content.decode('utf-8', 'replace'))
+
+    _bad = _fresh_code(_secret)
+    r = client.post('/dashboard/security/disable/', {'code': _bad})
+    _check('disable refuses a wrong code',
+           r.status_code == 200 and 'still on' in r.content.decode('utf-8', 'replace').lower())
+    _check('2FA survives a failed disable',
+           TwoFactor.objects.filter(username=_2fa_name, enabled=True).exists())
+
+    _good = _pyotp.TOTP(_secret).now()
+    r = client.post('/dashboard/security/disable/', {'code': _good})
+    _check('valid code disables 2FA', r.status_code == 302)
+    _check('2FA row removed', not TwoFactor.objects.filter(username=_2fa_name).exists())
+
+    client.logout()
+    _cache.clear()
+    r = client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    _check('sign-in is password-only once 2FA is off',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+
+    client.logout()
+    _cache.clear()
+
 finally:
     # ---------------------------------------------------------- cleanup
     for obj in reversed(CREATED):
@@ -522,6 +747,9 @@ finally:
             print(f'  warn could not delete {obj!r}', file=sys.stderr)
     # Any contact message created by the POST above.
     ContactMessage.objects.filter(subject='Hello from the smoke test').delete()
+    # The 2FA probe account's enrolment row, in case a check failed before
+    # it could be tracked (a leftover row would poison the next run).
+    TwoFactor.objects.filter(username='__smoke_2fa_user__').delete()
 
 print('\n' + '=' * 62)
 print(f'PASSED: {passed}   FAILED: {len(failures)}')

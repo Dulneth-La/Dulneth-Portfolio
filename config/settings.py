@@ -341,16 +341,23 @@ ENABLE_ADMIN = os.getenv('ENABLE_ADMIN', 'False').strip() == 'True'
 # Read by portfolio/throttle.py at call time, so a limit can be retuned
 # without a restart.
 #
-# login_ip    -- one host hammering the login endpoint.
-# login_user  -- an attacker rotating source addresses to target one
-#                account. This is the counter that cannot be bypassed, so it
-#                is the tighter of the two.
-# contact     -- protects both the dashboard inbox and the 250/month
-#                Web3Forms quota from being drained by a script.
+# login_ip      -- one host hammering the login endpoint.
+# login_user    -- an attacker rotating source addresses to target one
+#                  account. This is the counter that cannot be bypassed, so it
+#                  is the tighter of the two.
+# two_factor    -- the second factor during sign-in. A 6-digit TOTP code has
+#                  only 1,000,000 possible values, so without a counter it is
+#                  guessable in minutes by anyone who already knows the
+#                  password. Keyed on the account for the same reason as
+#                  login_user: it cannot be defeated by spoofing XFF.
+# contact       -- protects both the dashboard inbox and the 250/month
+#                  Web3Forms quota from being drained by a script.
 LOGIN_IP_RATE_LIMIT = 20
 LOGIN_IP_RATE_WINDOW = 300      # 20 attempts / 5 min per address
 LOGIN_USER_RATE_LIMIT = 10
 LOGIN_USER_RATE_WINDOW = 300    # 10 attempts / 5 min per account
+TWO_FACTOR_RATE_LIMIT = 10
+TWO_FACTOR_RATE_WINDOW = 300    # 10 codes / 5 min per account
 CONTACT_RATE_LIMIT = 5
 CONTACT_RATE_WINDOW = 600       # 5 messages / 10 min per address
 
