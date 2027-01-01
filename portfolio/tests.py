@@ -464,6 +464,20 @@ try:
            + (f' -- leaked {",".join(_leaks)}' if _leaks else ''),
            not _leaks)
 
+    # Every form on the site POSTs, so no template may opt out of the
+    # referrer: Chromium answers a no-referrer page with "Origin: null" on
+    # the next submission and Django rejects it with a 403. The site-wide
+    # "Referrer-Policy: same-origin" header already stops cross-origin
+    # leakage, so the meta is both redundant and fatal. Checked at source
+    # level because the code screen is only reachable mid-sign-in.
+    from pathlib import Path as _Tpl
+    _tpl_root = _Tpl(__file__).resolve().parent.parent / 'templates'
+    _refusers = [p.name for p in _tpl_root.rglob('*.html')
+                 if 'name="referrer"' in p.read_text(encoding='utf-8')]
+    _check('no template opts out of the referrer'
+           + (f' -- {",".join(_refusers)}' if _refusers else ''),
+           not _refusers)
+
     print('\n--- admin surface disabled by default ---')
     resp = client.get('/admin/')
     _check('GET /admin/ -> 404 (ENABLE_ADMIN off)', resp.status_code == 404)
@@ -661,6 +675,21 @@ try:
     r = client.get('/dashboard/')
     _check('session is STILL anonymous after a correct password',
            r.status_code == 302 and '/dashboard/login/' in r.get('Location', ''))
+
+    # A page carrying <meta name="referrer" content="no-referrer"> makes
+    # Chromium send "Origin: null" instead of the real origin on its next
+    # form POST, and Django's CSRF middleware then rejects that POST with a
+    # 403 -- which is exactly what stopped the real sign-in flow dead on the
+    # code screen. SECURE_REFERRER_POLICY already emits
+    # "Referrer-Policy: same-origin" on every response, which is all the
+    # protection the meta was reaching for, so nothing may opt out of it.
+    r = client.get('/dashboard/verify/')
+    _body = r.content.decode('utf-8', 'replace')
+    _check('code screen renders', r.status_code == 200)
+    _check('code screen carries no no-referrer meta',
+           'content="no-referrer"' not in _body)
+    _check('code screen keeps the same-origin referrer policy',
+           r.headers.get('Referrer-Policy') == 'same-origin')
 
     _bad = _fresh_code(_secret)
     r = client.post('/dashboard/verify/', {'code': _bad})

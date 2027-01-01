@@ -5,7 +5,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
-    <meta name="referrer" content="no-referrer">
+    {# Never add a "referrer" meta that opts out here. Chromium honours it #}
+    {# on the NEXT form submission by sending "Origin: null" instead of the #}
+    {# real origin, so Django's CSRF middleware rejects that POST with a 403 #}
+    {# and this screen can never be completed. The site-wide Referrer-Policy: #}
+    {# same-origin (SECURE_REFERRER_POLICY) already blocks cross-origin #}
+    {# leakage, so the meta buys nothing and costs the POST. #}
     <title>Two-factor code — Dulneth Lahiru</title>
 
     <script nonce="{{ request.csp_nonce }}">document.documentElement.classList.add('js');</script>
