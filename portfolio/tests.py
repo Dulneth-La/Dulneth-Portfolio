@@ -179,11 +179,18 @@ try:
     # <str:pk> accepts any string so that MongoDB ObjectIds and SQLite integer
     # ids both reverse correctly. An unparseable id must still be a 404, not a
     # 500 from the field's conversion error.
+    #
+    # Every id here must be genuinely unparseable. An earlier version used
+    # "/dashboard/projects/123/edit/" for the project: 123 parses perfectly
+    # well as an SQLite integer, so it only 404'd by luck -- and once the
+    # local database had grown enough rows for a test project to land on pk
+    # 123, the assertion flipped to 200 and the suite went red on a test that
+    # was supposed to be about malformed input.
     print('\n--- malformed primary keys -> 404, never 500 ---')
     for path in [
         '/dashboard/blog/not-an-objectid/edit/',
         '/dashboard/blog/zzz/delete/',
-        '/dashboard/projects/123/edit/',
+        '/dashboard/projects/not-an-objectid/edit/',
         '/dashboard/messages/notanid/read/',
     ]:
         resp = client.get(path)
