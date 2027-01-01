@@ -1,0 +1,153 @@
+{% extends 'dashboard/base.html' %}
+
+{% block dash_title %}Admins{% endblock %}
+{% block dash_heading %}Admins{% endblock %}
+
+{% block dash_content %}
+
+{% if notice %}
+<div class="dash-alert dash-alert--ok" role="status">{{ notice }}</div>
+{% endif %}
+
+{% if error %}
+<div class="dash-alert dash-alert--error" role="alert">{{ error }}</div>
+{% endif %}
+
+{# ------------------------------------------------------------------ #}
+{# 1. SUBMIT A REQUEST                                                 #}
+{# ------------------------------------------------------------------ #}
+<div class="dash-section">
+    <div class="dash-section__head">
+        <h2 class="dash-section__title">Request a new administrator</h2>
+        <span class="dash-count">signed in as {{ current_admin }}</span>
+    </div>
+    <div style="padding:24px">
+        <form method="POST" action="{% url 'dashboard_admins' %}"
+              class="dash-form" style="max-width:560px">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create">
+
+            {% if form.non_field_errors %}
+            <div class="dash-alert dash-alert--error" role="alert">{{ form.non_field_errors.0 }}</div>
+            {% endif %}
+
+            {% for field in form %}
+            <div class="dash-field">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.errors %}
+                <span class="dash-field-error">{{ field.errors.0 }}</span>
+                {% endif %}
+            </div>
+            {% endfor %}
+
+            <p class="dash-count" style="text-transform:none;letter-spacing:0.03em;line-height:1.8;margin:-6px 0 0">
+                The password is written only as a salted hash, and that hash is
+                blanked again the moment the request is accepted or rejected.
+                Nothing exists until an administrator accepts it.
+            </p>
+
+            <div class="dash-form-actions">
+                <button type="submit" class="btn btn--primary">Submit request</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{# ------------------------------------------------------------------ #}
+{# 2. PENDING QUEUE                                                    #}
+{# ------------------------------------------------------------------ #}
+<div class="dash-toolbar">
+    <p class="dash-count">
+        {{ pending_count }} pending request{{ pending_count|pluralize }}
+        &middot; waiting on an administrator
+    </p>
+</div>
+
+{% if pending %}
+<div class="stack">
+
+    {% for row in pending %}
+    <article class="dash-section" style="margin-bottom:0;border-color:var(--line-lime)">
+
+        <div class="dash-section__head" style="border-bottom:0">
+            <div style="min-width:0">
+                <p style="display:flex;align-items:center;gap:11px;flex-wrap:wrap">
+                    <span class="pill pill--live" aria-hidden="true">
+                        <span class="pill__dot"></span> Pending
+                    </span>
+                    <strong style="font-family:var(--f-display);font-size:16px;letter-spacing:-0.02em">
+                        {{ row.username }}
+                    </strong>
+                    <span class="badge badge--flat">by {{ row.requested_by }}</span>
+                </p>
+                <p class="dash-count" style="margin-top:9px;text-transform:none;letter-spacing:0.03em">
+                    asked {{ row.created_at|date:"M d, Y H:i" }}
+                </p>
+            </div>
+
+            <div style="display:flex;gap:12px;flex-wrap:wrap">
+                <form method="POST" action="{% url 'dashboard_admin_accept' row.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn--primary btn--sm">Accept</button>
+                </form>
+                <form method="POST" action="{% url 'dashboard_admin_reject' row.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn--ghost btn--sm">Reject</button>
+                </form>
+            </div>
+        </div>
+
+    </article>
+    {% endfor %}
+
+</div>
+{% else %}
+<p class="dash-empty">
+    Nothing waiting. Submit the form above to propose a new administrator.
+</p>
+{% endif %}
+
+{# ------------------------------------------------------------------ #}
+{# 3. DECISION HISTORY                                                 #}
+{# ------------------------------------------------------------------ #}
+{% if decided %}
+<div class="dash-section">
+    <div class="dash-section__head">
+        <h2 class="dash-section__title">Decision history</h2>
+        <span class="dash-count">last {{ decided|length }}</span>
+    </div>
+    <div class="dash-table-wrap">
+        <table class="dash-table">
+            <thead>
+                <tr>
+                    <th>Username</th>
+                    <th>Requested by</th>
+                    <th>Result</th>
+                    <th>Decided by</th>
+                    <th>When</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in decided %}
+                <tr>
+                    <td><strong>{{ row.username }}</strong></td>
+                    <td class="dash-td-muted">{{ row.requested_by }}</td>
+                    <td>
+                        {% if row.status == 'accepted' %}
+                        <span class="badge badge--ok">Accepted</span>
+                        {% else %}
+                        <span class="badge badge--no">Rejected</span>
+                        {% endif %}
+                    </td>
+                    <td class="dash-td-muted">{{ row.decided_by }}</td>
+                    <td class="dash-td-muted">{{ row.decided_at|date:"M d, Y H:i" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}

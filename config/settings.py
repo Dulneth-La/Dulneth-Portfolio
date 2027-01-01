@@ -352,6 +352,13 @@ ENABLE_ADMIN = os.getenv('ENABLE_ADMIN', 'False').strip() == 'True'
 #                  login_user: it cannot be defeated by spoofing XFF.
 # contact       -- protects both the dashboard inbox and the 250/month
 #                  Web3Forms quota from being drained by a script.
+# admin_request -- how many pending administrator requests one signed-in
+#                  session can push into the queue. Counted before the form
+#                  is even validated, so it also caps how much password-
+#                  validation work a session can trigger.
+# admin_decide  -- how often one session can accept/reject. Accepting runs
+#                  the password hashers and writes a user row, so it is the
+#                  expensive half of the feature.
 LOGIN_IP_RATE_LIMIT = 20
 LOGIN_IP_RATE_WINDOW = 300      # 20 attempts / 5 min per address
 LOGIN_USER_RATE_LIMIT = 10
@@ -360,6 +367,10 @@ TWO_FACTOR_RATE_LIMIT = 10
 TWO_FACTOR_RATE_WINDOW = 300    # 10 codes / 5 min per account
 CONTACT_RATE_LIMIT = 5
 CONTACT_RATE_WINDOW = 600       # 5 messages / 10 min per address
+ADMIN_REQUEST_RATE_LIMIT = 10
+ADMIN_REQUEST_RATE_WINDOW = 600  # 10 requests / 10 min per session
+ADMIN_DECIDE_RATE_LIMIT = 30
+ADMIN_DECIDE_RATE_WINDOW = 600   # 30 decisions / 10 min per session
 
 
 # ---------------------------------------------------------------------------

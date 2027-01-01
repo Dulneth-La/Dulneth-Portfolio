@@ -26,4 +26,10 @@ urlpatterns = [
     path('messages/', dashboard_views.message_list, name='dashboard_message_list'),
     path('messages/<str:pk>/read/', dashboard_views.message_toggle_read, name='dashboard_message_read'),
     path('messages/<str:pk>/delete/', dashboard_views.message_delete, name='dashboard_message_delete'),
+    # Admin registration queue. Accept/reject are POST-only inside the view:
+    # a GET must never be able to mint an account, and a link preview or an
+    # <img> tag is a GET.
+    path('admins/', dashboard_views.dashboard_admins, name='dashboard_admins'),
+    path('admins/<str:pk>/accept/', dashboard_views.dashboard_admin_accept, name='dashboard_admin_accept'),
+    path('admins/<str:pk>/reject/', dashboard_views.dashboard_admin_reject, name='dashboard_admin_reject'),
 ]

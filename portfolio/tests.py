@@ -19,7 +19,8 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache
-from portfolio.models import Project, BlogPost, ContactMessage, TwoFactor
+from portfolio.models import Project, BlogPost, ContactMessage, TwoFactor, AdminRequest
+from django.contrib.auth.hashers import check_password
 
 # Rate-limit counters (portfolio/throttle.py) live in the cache and persist
 # for the life of the process. The suite makes several login and contact
@@ -147,6 +148,7 @@ try:
         f'/dashboard/blog/{post.pk}/edit/', f'/dashboard/blog/{post.pk}/delete/',
         '/dashboard/messages/', '/dashboard/messages/999999/delete/',
         '/dashboard/security/', '/dashboard/security/setup/',
+        '/dashboard/admins/',
     ]
     for path in dash_paths:
         resp = client.get(path)
@@ -794,6 +796,184 @@ try:
     r = client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
     _check('sign-in is password-only once 2FA is off',
            r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+
+    client.logout()
+    _cache.clear()
+
+    # ------------------------------------------------- admin registration
+    # The contract under test: only a signed-in admin can submit, only a
+    # salted hash is ever stored, and nothing becomes an account until an
+    # admin accepts it -- at which point the account can actually sign in
+    # with the password that was chosen for it.
+    print('\n--- admin registration: submit ---')
+
+    # Leftovers from an interrupted earlier run would make the uniqueness
+    # checks below fail for the wrong reason, so clear them first.
+    _new_user = '__smoke_new_admin__'
+    _rej_user = '__smoke_rejected_admin__'
+    _weak_user = '__smoke_weak_admin__'
+    _admin_pass = 'Hn4-lantern-Cobalt-8!'
+    User.objects.filter(username__in=[_new_user, _rej_user, _weak_user]).delete()
+    AdminRequest.objects.filter(
+        username__in=[_new_user, _rej_user, _weak_user]).delete()
+    _cache.clear()
+
+    r = client.get('/dashboard/admins/')
+    _check('admin queue requires a session',
+           r.status_code == 302 and '/dashboard/login/' in r.get('Location', ''))
+
+    client.login(username=user.username, password='smoketest-pass-123')
+    r = client.get('/dashboard/admins/')
+    _body = r.content.decode('utf-8', 'replace')
+    _check('admin queue renders for a signed-in admin', r.status_code == 200)
+    _check('admin queue is linked from the sidebar', '/dashboard/admins/' in _body)
+    _leaks = [m for m in _leak_markers if m in _body]
+    _check('admin queue leaks no template syntax'
+           + (f' -- leaked {",".join(_leaks)}' if _leaks else ''),
+           not _leaks)
+    _check('admin queue never prints a stored hash', 'password_hash' not in _body)
+
+    # --- a well-formed request
+    r = client.post('/dashboard/admins/', {
+        'action': 'create',
+        'username': _new_user,
+        'password': _admin_pass,
+        'password_confirm': _admin_pass,
+    })
+    _req = AdminRequest.objects.filter(username=_new_user).first()
+    _check('a valid request is accepted', r.status_code == 302)
+    _check('the request lands as pending',
+           _req is not None and _req.status == AdminRequest.PENDING)
+    _check('the request records who asked',
+           _req is not None and _req.requested_by == user.username)
+    _check('the password is stored only as a salted hash',
+           _req is not None and _req.password_hash != _admin_pass
+           and check_password(_admin_pass, _req.password_hash))
+    _row_dump = ' '.join(
+        str(getattr(_req, f.name)) for f in _req._meta.fields) if _req else ''
+    _check('no plaintext password anywhere in the row',
+           _admin_pass not in _row_dump)
+    if _req:
+        track(_req)
+
+    # --- rejected submissions create nothing at all
+    for _label, _payload in [
+        ('a weak password is refused', {
+            'action': 'create', 'username': _weak_user,
+            'password': '123', 'password_confirm': '123'}),
+        ('a mismatched confirmation is refused', {
+            'action': 'create', 'username': _weak_user,
+            'password': _admin_pass, 'password_confirm': _admin_pass + 'x'}),
+        ('a username that already exists is refused', {
+            'action': 'create', 'username': user.username,
+            'password': _admin_pass, 'password_confirm': _admin_pass}),
+        ('a duplicate pending request is refused', {
+            'action': 'create', 'username': _new_user,
+            'password': _admin_pass, 'password_confirm': _admin_pass}),
+        ('an unknown action is refused', {
+            'action': 'drop-everything', 'username': _weak_user,
+            'password': _admin_pass, 'password_confirm': _admin_pass}),
+    ]:
+        r = client.post('/dashboard/admins/', _payload)
+        _ok = (r.status_code == 200
+               and not AdminRequest.objects.filter(
+                   username=_weak_user).exists()
+               and AdminRequest.objects.filter(
+                   username=_new_user).count() == 1)
+        _check(_label, _ok)
+
+    # --- deciding must be a POST: a prefetched link or an <img> tag is a
+    # GET, and a GET must never be able to mint an account.
+    r = client.get(f'/dashboard/admins/{_req.pk}/accept/')
+    _check('accepting by GET changes nothing',
+           r.status_code == 302
+           and AdminRequest.objects.filter(
+               username=_new_user, status=AdminRequest.PENDING).exists())
+
+    # --- accept
+    print('\n--- admin registration: accept ---')
+    r = client.post(f'/dashboard/admins/{_req.pk}/accept/')
+    _req = AdminRequest.objects.filter(username=_new_user).first()
+    _check('accepting redirects back to the queue', r.status_code == 302)
+    _check('the request is marked accepted',
+           _req is not None and _req.status == AdminRequest.ACCEPTED)
+    _check('the decision records who decided',
+           _req is not None and _req.decided_by == user.username
+           and _req.decided_at is not None)
+    _check('an accepted row keeps no hash', _req is not None
+           and _req.password_hash == '')
+    _new = User.objects.filter(username=_new_user).first()
+    _check('the account exists after acceptance', _new is not None)
+    if _new:
+        track(_new)
+    _check('the new account is active staff, not a superuser',
+           _new is not None and _new.is_active and _new.is_staff
+           and not _new.is_superuser)
+    _check('the new account signs in with the chosen password',
+           _new is not None
+           and client.login(username=_new_user, password=_admin_pass))
+    client.logout()
+
+    # Back as the deciding admin: the second attempt must be refused by the
+    # view, not by the login wall.
+    client.login(username=user.username, password='smoketest-pass-123')
+    r = client.post(f'/dashboard/admins/{_req.pk}/accept/')
+    _check('a decided request cannot be accepted twice',
+           r.status_code == 200 and 'already been decided'
+           in r.content.decode('utf-8', 'replace'))
+    _check('a second account was not created',
+           User.objects.filter(username=_new_user).count() == 1)
+
+    # --- reject
+    print('\n--- admin registration: reject ---')
+    client.login(username=user.username, password='smoketest-pass-123')
+    client.post('/dashboard/admins/', {
+        'action': 'create', 'username': _rej_user,
+        'password': _admin_pass, 'password_confirm': _admin_pass,
+    })
+    _rej = AdminRequest.objects.filter(username=_rej_user).first()
+    _check('the second request is pending',
+           _rej is not None and _rej.status == AdminRequest.PENDING)
+    if _rej:
+        track(_rej)
+
+    r = client.post(f'/dashboard/admins/{_rej.pk}/reject/')
+    _rej = AdminRequest.objects.filter(username=_rej_user).first()
+    _check('rejecting redirects back to the queue', r.status_code == 302)
+    _check('the request is marked rejected',
+           _rej is not None and _rej.status == AdminRequest.REJECTED
+           and _rej.decided_by == user.username)
+    _check('a rejected row keeps no hash',
+           _rej is not None and _rej.password_hash == '')
+    _check('rejecting creates no account at all',
+           not User.objects.filter(username=_rej_user).exists())
+
+    # --- the queue must not leak the credential it is holding
+    r = client.get('/dashboard/admins/')
+    _body = r.content.decode('utf-8', 'replace')
+    _check('queue HTML never contains a password hash',
+           'pbkdf2' not in _body and 'password_hash' not in _body)
+    _check('queue HTML never contains the raw password',
+           _admin_pass not in _body)
+
+    # --- throttle
+    print('\n--- admin registration: throttle ---')
+    _cache.clear()
+    _throttled = False
+    _attempts = 0
+    for _i in range(14):
+        _attempts += 1
+        r = client.post('/dashboard/admins/', {
+            'action': 'create', 'username': f'__smoke_flood_{_i}__',
+            'password': _admin_pass, 'password_confirm': _admin_pass,
+        })
+        if 'Too many attempts' in r.content.decode('utf-8', 'replace'):
+            _throttled = True
+            break
+    _check(f'admin-request lockout engages (at attempt {_attempts})', _throttled)
+    for _i in range(_attempts):
+        for _row in AdminRequest.objects.filter(username=f'__smoke_flood_{_i}__'):
+            track(_row)
 
     client.logout()
     _cache.clear()

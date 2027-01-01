@@ -1,10 +1,13 @@
 from django.shortcuts import render, redirect, get_object_or_404 as _django_get_object_or_404
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError
 from django.http import Http404
-from .models import Project, BlogPost, ContactMessage, TwoFactor
-from .forms import ProjectForm, BlogPostForm
+from django.utils import timezone
+from .models import Project, BlogPost, ContactMessage, TwoFactor, AdminRequest
+from .forms import ProjectForm, BlogPostForm, AdminRequestForm
 from . import throttle, twofactor
 
 
@@ -430,3 +433,176 @@ def blog_delete(request, pk):
         post.delete()
         return redirect('dashboard_blog_list')
     return render(request, 'dashboard/confirm_delete.html', {'object': post, 'type': 'blog'})
+
+
+# ---- Admin registration requests -------------------------------------------
+#
+# The flow, in the order the UI presents it:
+#
+#   1. a signed-in administrator submits a username and a password for a
+#      new administrator
+#   2. only a salted hash is stored, and the row lands as ``pending``
+#   3. /dashboard/admins/ shows that pending queue to every administrator
+#   4. one of them accepts (the account is created) or rejects (nothing is)
+#
+# All three views are @login_required, so there is no anonymous path to this
+# endpoint -- no username enumeration and no account minting from outside.
+#
+# Both throttles are keyed on the signed-in account rather than the client
+# address: X-Forwarded-For is client-controlled, and the number that matters
+# here is "how much junk can one session push into the queue".
+
+
+def _admins_context(request, form=None, error=None, notice=None):
+    """Render the queue.
+
+    The two lists are partitioned and sorted in Python on purpose.
+    ``filter(status=...)`` works identically on both backends, but ordering
+    the decided set by ``decided_at`` does not: SQLite and MongoDB disagree
+    about where NULLs land, so the same rows would come out in a different
+    order depending on where the site is running. Sorting a handful of rows
+    here is cheaper than a backend-specific branch.
+    """
+    rows = list(AdminRequest.objects.all())
+
+    def _stamp(row):
+        value = row.decided_at or row.created_at
+        # Coerced to a float so a missing timestamp can never make sorted()
+        # compare None against a datetime, which is a TypeError -> 500.
+        return value.timestamp() if value else 0.0
+
+    pending = sorted((r for r in rows if r.is_pending), key=_stamp, reverse=True)
+    decided = sorted((r for r in rows if not r.is_pending), key=_stamp, reverse=True)
+
+    return render(request, 'dashboard/admins.html', {
+        'form': form if form is not None else AdminRequestForm(),
+        'pending': pending,
+        'decided': decided[:25],
+        'pending_count': len(pending),
+        'error': error,
+        'notice': (request.session.pop('_admins_notice', None)
+                   if notice is None else notice),
+        'current_admin': request.user.username,
+    })
+
+
+@login_required
+def dashboard_admins(request):
+    """GET: the queue. POST: submit a new request (``action=create``)."""
+    if request.method != 'POST':
+        return _admins_context(request)
+
+    if request.POST.get('action') != 'create':
+        return _admins_context(request, error='That action is not recognised.')
+
+    # Counted before validation: a flood of malformed submissions must not
+    # reach the form, the password validators or the database either.
+    limit, window = throttle.configured('admin_request', 10, 600)
+    try:
+        throttle.attempt('admin_request', request.user.username.lower(),
+                         limit, window)
+    except throttle.RateLimitExceeded as exc:
+        return _admins_context(request, error=(
+            f'Too many attempts. Try again in {exc.retry_after} seconds.'))
+
+    form = AdminRequestForm(request.POST)
+    if not form.is_valid():
+        # Re-rendered from the bound form so nothing typed is lost. The
+        # password boxes come back empty because PasswordInput never
+        # repopulates -- which is also why they are not a leak.
+        return _admins_context(request, form=form)
+
+    username = form.cleaned_data['username']
+    AdminRequest.objects.create(
+        username=username,
+        # Hashed here, at the edge. The plaintext exists only inside this
+        # one request and is never written to the session, the log or disk.
+        password_hash=make_password(form.cleaned_data['password']),
+        requested_by=request.user.username,
+    )
+    request.session['_admins_notice'] = (
+        f'Request submitted for {username}. Nothing exists yet -- an '
+        'administrator has to accept it from the queue below.'
+    )
+    return redirect('dashboard_admins')
+
+
+@login_required
+def dashboard_admin_accept(request, pk):
+    return _decide_admin_request(request, pk, accept=True)
+
+
+@login_required
+def dashboard_admin_reject(request, pk):
+    return _decide_admin_request(request, pk, accept=False)
+
+
+def _decide_admin_request(request, pk, accept):
+    if request.method != 'POST':
+        # Deciding changes state, so it must never be reachable by GET: a
+        # prefetched link or an <img> tag must not be able to approve an
+        # account. (CSRF protection only covers POST in any case.)
+        return redirect('dashboard_admins')
+
+    limit, window = throttle.configured('admin_decide', 30, 600)
+    try:
+        throttle.attempt('admin_decide', request.user.username.lower(),
+                         limit, window)
+    except throttle.RateLimitExceeded as exc:
+        return _admins_context(request, error=(
+            f'Too many attempts. Try again in {exc.retry_after} seconds.'))
+
+    row = get_object_or_404(AdminRequest, pk=pk)
+    if not row.is_pending:
+        return _admins_context(request, error=(
+            'That request has already been decided.'))
+
+    if not accept:
+        row.status = AdminRequest.REJECTED
+        row.decided_by = request.user.username
+        row.decided_at = timezone.now()
+        # A rejected request must not keep a usable credential lying around.
+        row.password_hash = ''
+        row.save(update_fields=[
+            'status', 'decided_by', 'decided_at', 'password_hash'])
+        request.session['_admins_notice'] = (
+            f'Rejected the request for {row.username}. No account was created.'
+        )
+        return redirect('dashboard_admins')
+
+    User = get_user_model()
+    if User.objects.filter(username=row.username).exists():
+        # The account appeared while this request was pending. Two accounts
+        # with the same username is precisely the confusion this queue exists
+        # to prevent, so refuse rather than create a look-alike.
+        return _admins_context(request, error=(
+            f'An account named {row.username} already exists, so this request '
+            'cannot be accepted. Reject it and start again.'))
+
+    try:
+        user = User(username=row.username)
+        # ``password_hash`` already holds a salted make_password() digest, so
+        # it is assigned straight to the field. set_password() would hash the
+        # hash and lock the new administrator out for good.
+        user.password = row.password_hash
+        user.is_staff = True
+        user.is_active = True
+        user.save()
+    except IntegrityError:
+        # Lost the race: another administrator accepted the same row first.
+        return _admins_context(request, error=(
+            f'An account named {row.username} was just created by someone '
+            'else, so this request is no longer needed.'))
+
+    row.status = AdminRequest.ACCEPTED
+    row.decided_by = request.user.username
+    row.decided_at = timezone.now()
+    row.password_hash = ''
+    row.save(update_fields=[
+        'status', 'decided_by', 'decided_at', 'password_hash'])
+
+    request.session['_admins_notice'] = (
+        f'{row.username} is now an administrator and signs in with the '
+        'password chosen when this request was submitted.'
+    )
+    return redirect('dashboard_admins')
