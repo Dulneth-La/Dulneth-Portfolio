@@ -11,6 +11,11 @@ urlpatterns = [
     path('security/', dashboard_views.dashboard_security, name='dashboard_security'),
     path('security/setup/', dashboard_views.dashboard_2fa_setup, name='dashboard_2fa_setup'),
     path('security/disable/', dashboard_views.dashboard_2fa_disable, name='dashboard_2fa_disable'),
+    # Changing the sign-in identifier. POST-only, authenticated, and kept out
+    # of the enrolment gate on purpose: it has to stay reachable even for an
+    # account that is being sent to setup, so the gate can never become a
+    # dead end.
+    path('security/email/', dashboard_views.dashboard_set_email, name='dashboard_set_email'),
     path('', dashboard_views.dashboard_index, name='dashboard_index'),
     path('projects/', dashboard_views.project_list, name='dashboard_project_list'),
     path('projects/new/', dashboard_views.project_create, name='dashboard_project_create'),

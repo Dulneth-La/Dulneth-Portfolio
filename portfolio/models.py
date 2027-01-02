@@ -129,10 +129,27 @@ class AdminRequest(models.Model):
     ]
 
     username = models.CharField(max_length=150)
+    # The sign-in identifier for the account this request will create. Blank
+    # means "no address given" and the request still works -- the account can
+    # be given one later from Dashboard -> Security, so a missing address can
+    # never leave an accepted account unable to sign in.
+    #
+    # Not unique=True: adding a unique index to an existing MongoDB collection
+    # fails while any document lacks the field. Uniqueness is enforced in the
+    # form instead (against auth.User and against pending requests), which is
+    # the only set of rows that can actually collide.
+    email = models.EmailField(blank=True, default='')
     # django.contrib.auth.hashers.make_password() output, never plaintext.
     # 128 is the same length auth.User.password allows.
     password_hash = models.CharField(max_length=128, blank=True)
     requested_by = models.CharField(max_length=150)
+    # Set once the accepted administrator has enrolled a second factor. It is
+    # what stops a fresh account from being password-only: until this is True
+    # (or a TwoFactor row exists) the management views redirect to setup. Kept
+    # as a flag rather than derived from TwoFactor so that disabling 2FA later
+    # does not re-lock an account whose owner has already proved they can
+    # enrol -- see dashboard_views._must_enrol_2fa().
+    mfa_satisfied = models.BooleanField(default=False)
     status = models.CharField(
         max_length=10, choices=STATUS_CHOICES, default=PENDING, db_index=True)
     decided_by = models.CharField(max_length=150, blank=True)

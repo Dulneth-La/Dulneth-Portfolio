@@ -196,6 +196,20 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
+# Authentication
+# https://docs.djangoproject.com/en/6.1/topics/auth/backends/
+
+# One backend, and it is deliberately not Django's default. Sign-in takes an
+# EMAIL (the identifier a person actually owns and can recognise) with the
+# username still accepted as a fallback, because there is no password-reset
+# flow on this site: a forgettable identifier must never be able to lock the
+# owner out of their own dashboard. See portfolio/backends.py for why the
+# lookups use `exact` rather than `iexact` on MongoDB.
+AUTHENTICATION_BACKENDS = [
+    'portfolio.backends.EmailOrUsernameBackend',
+]
+
+
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
@@ -371,6 +385,8 @@ ADMIN_REQUEST_RATE_LIMIT = 10
 ADMIN_REQUEST_RATE_WINDOW = 600  # 10 requests / 10 min per session
 ADMIN_DECIDE_RATE_LIMIT = 30
 ADMIN_DECIDE_RATE_WINDOW = 600   # 30 decisions / 10 min per session
+EMAIL_CHANGE_RATE_LIMIT = 10
+EMAIL_CHANGE_RATE_WINDOW = 600   # 10 changes / 10 min per session
 
 
 # ---------------------------------------------------------------------------

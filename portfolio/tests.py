@@ -496,15 +496,21 @@ try:
     client.logout()
     throttled = False
     _trace = []
-    for _i in range(15):
+    # 30 attempts, not 10+1. The counter is a FIXED window keyed on the
+    # current 300s slice, so a loop that straddles a slice boundary splits its
+    # attempts across two counters -- 8 in one and 7 in the next means neither
+    # ever reaches the limit of 10 and the lockout looks broken. 30 attempts
+    # finish in a few seconds and guarantee one slice sees at least 15, so the
+    # assertion no longer depends on where the clock happens to be.
+    for _i in range(30):
         r = client.post('/dashboard/login/', {
-            'username': 'no-such-account',
+            'email': 'no-such-account',
             'password': 'wrong-password',
         })
         _body = r.content.decode('utf-8', 'replace')
         _state = ('THROTTLED' if 'Too many attempts' in _body
                   else 'redirect' if r.status_code in (301, 302)
-                  else 'creds-rejected' if 'Invalid username or password' in _body
+                  else 'creds-rejected' if 'Invalid email or password' in _body
                   else 'OTHER')
         # Keep a short body excerpt: a 500 here would look identical to a
         # plain miss without it, and a 302 means the client was still
@@ -513,7 +519,7 @@ try:
         if 'Too many attempts' in _body:
             throttled = True
             break
-    _check('login lockout engages before 15 attempts', throttled)
+    _check('login lockout engages within 30 attempts', throttled)
     if not throttled:
         print(f'  diag trace: {" | ".join(_trace)}')
     # Once throttled the response must be the lockout message, not an auth
@@ -521,7 +527,7 @@ try:
     # guessed username exists.
     if throttled:
         _check('lockout masks the auth verdict',
-               'Invalid username or password' not in r.content.decode('utf-8', 'replace'))
+               'Invalid email or password' not in r.content.decode('utf-8', 'replace'))
     _cache.clear()
 
     print('\n--- contact form throttle ---')
@@ -672,7 +678,7 @@ try:
     _cache.clear()
 
     r = client.post('/dashboard/login/', {
-        'username': _2fa_name, 'password': _2fa_pass,
+        'email': _2fa_name, 'password': _2fa_pass,
     })
     _loc = r.get('Location', '')
     _check('password accepted -> sent to the code screen',
@@ -719,7 +725,7 @@ try:
     print('\n--- two-factor: code-guessing throttle ---')
     client.logout()
     _cache.clear()
-    client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    client.post('/dashboard/login/', {'email': _2fa_name, 'password': _2fa_pass})
     _bad = _fresh_code(_secret)
     throttled = False
     _attempts = 0
@@ -738,7 +744,7 @@ try:
     print('\n--- two-factor: verification + backup codes ---')
     _cache.clear()
     client.logout()
-    r = client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    r = client.post('/dashboard/login/', {'email': _2fa_name, 'password': _2fa_pass})
     _check('re-login reaches the code screen',
            r.status_code == 302 and '/dashboard/verify/' in r.get('Location', ''))
 
@@ -752,7 +758,7 @@ try:
     # Backup code path -- and it must be consumed on use.
     client.logout()
     _cache.clear()
-    client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    client.post('/dashboard/login/', {'email': _2fa_name, 'password': _2fa_pass})
     r = client.post('/dashboard/verify/', {'code': _codes[0]})
     _check('backup code signs in',
            r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
@@ -764,7 +770,7 @@ try:
            _rec is not None and _tf.hash_backup(_codes[0]) not in _rec.backup_codes)
 
     client.logout()
-    client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    client.post('/dashboard/login/', {'email': _2fa_name, 'password': _2fa_pass})
     r = client.post('/dashboard/verify/', {'code': _codes[0]})
     _check('burned backup code is refused',
            'invalid code' in r.content.decode('utf-8', 'replace').lower())
@@ -793,7 +799,7 @@ try:
 
     client.logout()
     _cache.clear()
-    r = client.post('/dashboard/login/', {'username': _2fa_name, 'password': _2fa_pass})
+    r = client.post('/dashboard/login/', {'email': _2fa_name, 'password': _2fa_pass})
     _check('sign-in is password-only once 2FA is off',
            r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
 
@@ -978,6 +984,282 @@ try:
     client.logout()
     _cache.clear()
 
+    # ------------------------------------------------------- email sign-in
+    # The identifier typed on the sign-in screen is an email address, but the
+    # username has to keep working: there is no password-reset flow on this
+    # site, so an identifier the owner might forget must never be the only way
+    # into the dashboard.
+    print('\n--- email sign-in ---')
+
+    r = client.get('/dashboard/login/')
+    _body = r.content.decode('utf-8', 'replace')
+    _check('sign-in page asks for an email', 'name="email"' in _body)
+    _check('sign-in page no longer posts a username field',
+           'name="username"' not in _body)
+    # type="email" would let the browser reject "dulneth" before the request
+    # is ever sent, silently breaking the username fallback.
+    _check('the identifier field is not browser-validated as an email',
+           'type="email"' not in _body)
+    _check('sign-in page leaks no template syntax',
+           not [m for m in _leak_markers if m in _body])
+
+    # The address-change endpoint writes the sign-in identifier, so an
+    # anonymous GET or POST has to land on the sign-in screen, not on a form.
+    r = client.get('/dashboard/security/email/')
+    _check('the address endpoint refuses an anonymous GET',
+           r.status_code == 302
+           and '/dashboard/login/' in r.get('Location', ''))
+
+    _mail_user = '__smoke_email_user__'
+    _mail_addr = '__smoke_email_user@example.com'
+    _mail_pass = 'Ember-Vault-77-Qz!'
+    User.objects.filter(username=_mail_user).delete()
+    User.objects.filter(email__exact=_mail_addr).delete()
+    _eu = track(User.objects.create_user(
+        username=_mail_user, email=_mail_addr, password=_mail_pass))
+
+    def _signin(identifier, password):
+        """One isolated sign-in attempt: logged out, counters cleared."""
+        client.logout()
+        _cache.clear()
+        resp = client.post('/dashboard/login/', {
+            'email': identifier, 'password': password})
+        client.logout()
+        _cache.clear()
+        return resp
+
+    r = _signin(_mail_addr, _mail_pass)
+    _check('signing in with the email address works',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+
+    r = _signin(_mail_addr.upper(), _mail_pass)
+    _check('the address is matched however it is typed',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+
+    r = _signin(_mail_user, _mail_pass)
+    _check('the username still works as a fallback',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+
+    _unknown = _signin('__smoke_nobody_here@example.com', 'wrong-password')
+    _unknown = _unknown.content.decode('utf-8', 'replace')
+    _wrongpw = _signin(_mail_addr, 'wrong-password')
+    _wrongpw = _wrongpw.content.decode('utf-8', 'replace')
+    _check('an unknown address gets the generic failure',
+           'Invalid email or password' in _unknown)
+    _check('a wrong password gets that very same message',
+           'Invalid email or password' in _wrongpw)
+    _check('the failure never names the field it was checking',
+           'username or password' not in _unknown
+           and 'username or password' not in _wrongpw)
+
+    # --- the address has to belong to exactly one account, because the
+    # backend refuses an ambiguous match rather than guessing which user it is.
+    from portfolio.forms import AdminRequestForm, EmailChangeForm
+
+    _f = AdminRequestForm(data={
+        'username': '__smoke_uniq_user__', 'email': _mail_addr,
+        'password': _admin_pass, 'password_confirm': _admin_pass})
+    _check('the queue refuses an address an account already has',
+           not _f.is_valid() and 'email' in _f.errors)
+
+    _pend_addr = '__smoke_pending_addr@example.com'
+    AdminRequest.objects.filter(email__exact=_pend_addr).delete()
+    AdminRequest.objects.filter(
+        username__in=['__smoke_pend_one__',
+                      '__smoke_pend_two__']).delete()
+    _p1 = AdminRequestForm(data={
+        'username': '__smoke_pend_one__', 'email': _pend_addr,
+        'password': _admin_pass, 'password_confirm': _admin_pass})
+    _check('the queue accepts a fresh address', _p1.is_valid())
+    # Validation alone creates nothing, so put the first request in the queue
+    # for real -- the duplicate check reads rows, not form state.
+    if _p1.is_valid():
+        track(AdminRequest.objects.create(
+            username='__smoke_pend_one__', email=_pend_addr,
+            password_hash='', requested_by=user.username))
+    _p2 = AdminRequestForm(data={
+        'username': '__smoke_pend_two__', 'email': _pend_addr,
+        'password': _admin_pass, 'password_confirm': _admin_pass})
+    _check('the queue refuses a second request for the same address',
+           not _p2.is_valid() and 'email' in _p2.errors)
+    _f = AdminRequestForm(data={
+        'username': '__smoke_no_addr__', 'email': '',
+        'password': _admin_pass, 'password_confirm': _admin_pass})
+    _check('the address is optional on the queue form', _f.is_valid())
+
+    _other = track(User.objects.create_user(
+        username='__smoke_other_addr__',
+        email='__smoke_other_addr@example.com',
+        password='Zinc-Orbit-19-Mq!'))
+
+    _f = EmailChangeForm(data={'email': '__smoke_free_addr@example.com'},
+                         user=_eu)
+    _check('a free address can be adopted', _f.is_valid())
+    _f = EmailChangeForm(data={'email': _mail_addr}, user=_eu)
+    _check('keeping your own address is not a collision', _f.is_valid())
+    _f = EmailChangeForm(data={'email': _other.email}, user=_eu)
+    _check('an address that belongs to someone else is refused',
+           not _f.is_valid() and 'email' in _f.errors)
+
+    # ------------------------------------------ forced two-factor enrolment
+    # An account created from the queue starts password-only. Until it has
+    # proved it can produce a second factor, every management view has to send
+    # it to the enrolment screen -- while the escape routes (security, setup,
+    # logout) stay open, so the gate can never become a trap.
+    print('\n--- forced two-factor enrolment ---')
+
+    _gate_user = '__smoke_gated_admin__'
+    _heal_user = '__smoke_heal_admin__'
+    _gate_pass = 'Kilo-Prism-42-Vx!'
+    _gate_addr = '__smoke_gated_addr@example.com'
+    _gate_new_addr = '__smoke_gated_new_addr@example.com'
+    User.objects.filter(
+        username__in=[_gate_user, _heal_user]).delete()
+    User.objects.filter(
+        email__in=[_gate_addr, _gate_new_addr]).delete()
+    AdminRequest.objects.filter(
+        username__in=[_gate_user, _heal_user]).delete()
+    TwoFactor.objects.filter(
+        username__in=[_gate_user, _heal_user]).delete()
+    _cache.clear()
+
+    _greq = track(AdminRequest.objects.create(
+        username=_gate_user, email=_gate_addr, password_hash='',
+        requested_by=user.username, status=AdminRequest.ACCEPTED))
+    track(User.objects.create_user(
+        username=_gate_user, email=_gate_addr, password=_gate_pass,
+        is_staff=True))
+
+    client.logout()
+    _cache.clear()
+    r = client.post('/dashboard/login/',
+                    {'email': _gate_addr, 'password': _gate_pass})
+    _check('the new admin signs in with their email',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+
+    for _p in ('/dashboard/', '/dashboard/projects/', '/dashboard/blog/',
+               '/dashboard/messages/', '/dashboard/admins/'):
+        r = client.get(_p)
+        _check(f'gate holds on {_p}',
+               r.status_code == 302
+               and '/dashboard/security/setup/' in r.get('Location', ''))
+
+    r = client.get('/dashboard/security/')
+    _check('the security page stays reachable while gated',
+           r.status_code == 200)
+
+    # GET is not a write: it has to bounce back to the security page rather
+    # than pretend an address was saved.
+    r = client.get('/dashboard/security/email/')
+    _check('the address endpoint only accepts a POST',
+           r.status_code == 302
+           and '/dashboard/security/' in r.get('Location', ''))
+
+    r = client.get('/dashboard/security/setup/')
+    _body = r.content.decode('utf-8', 'replace')
+    _check('the enrolment screen says it is required',
+           r.status_code == 200 and 'required' in _body.lower())
+    _check('the enrolment screen leaks no template syntax',
+           not [m for m in _leak_markers if m in _body])
+
+    r = client.post('/dashboard/security/email/',
+                    {'email': _gate_new_addr})
+    _check('the sign-in address can still be changed while gated',
+           r.status_code == 302)
+
+    r = _signin(_gate_new_addr, _gate_pass)
+    _check('the updated address is what signs you in next time',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+    r = _signin(_gate_addr, _gate_pass)
+    _check('the old address no longer signs you in',
+           r.status_code == 200 and 'Invalid email or password'
+           in r.content.decode('utf-8', 'replace'))
+
+    client.logout()
+    _cache.clear()
+    r = client.post('/dashboard/login/',
+                    {'email': _gate_new_addr, 'password': _gate_pass})
+    _check('signing back in with the new address',
+           r.status_code == 302 and '/dashboard/' in r.get('Location', ''))
+
+    r = client.get('/dashboard/security/setup/')
+    _secret = client.session.get('_2fa_setup_secret')
+    r = client.post('/dashboard/security/setup/',
+                    {'code': _pyotp.TOTP(_secret).now()})
+    _check('the gated admin can enrol from the setup screen',
+           r.status_code == 302)
+    _check('enrolment marks the requirement satisfied',
+           AdminRequest.objects.get(pk=_greq.pk).mfa_satisfied is True)
+    r = client.get('/dashboard/')
+    _check('the dashboard opens once enrolment is done',
+           r.status_code == 200)
+
+    # --- an account that already has a working second factor is never gated,
+    # and Security writes the flag down so the gate stops depending on a row
+    # it may not know about.
+    _heal_pass = 'Nadir-Copper-63-Ts!'
+    _heal_req = track(AdminRequest.objects.create(
+        username=_heal_user, email='', password_hash='',
+        requested_by=user.username, status=AdminRequest.ACCEPTED))
+    track(User.objects.create_user(
+        username=_heal_user, password=_heal_pass, is_staff=True))
+    track(TwoFactor.objects.create(
+        username=_heal_user, secret='JBSWY3DPEHPK3PXP', enabled=True))
+
+    client.logout()
+    _cache.clear()
+    r = client.post('/dashboard/login/',
+                    {'email': _heal_user, 'password': _heal_pass})
+    _check('an account that already has 2FA still reaches the code screen',
+           r.status_code == 302 and '/dashboard/verify/' in r.get('Location', ''))
+    r = client.post('/dashboard/verify/',
+                    {'code': _pyotp.TOTP('JBSWY3DPEHPK3PXP').now()})
+    _check('and gets through it', r.status_code == 302)
+    r = client.get('/dashboard/')
+    _check('an account that already has 2FA is not gated',
+           r.status_code == 200)
+    r = client.get('/dashboard/security/')
+    _check('security page self-heals the satisfied flag',
+           r.status_code == 200
+           and AdminRequest.objects.get(pk=_heal_req.pk).mfa_satisfied is True)
+
+    client.logout()
+    _cache.clear()
+
+    # --- the queue hands the requested address to the account it creates
+    print('\n--- admin registration: address on acceptance ---')
+
+    _acc_user = '__smoke_addr_admin__'
+    _acc_addr = '__smoke_addr_admin@example.com'
+    User.objects.filter(username=_acc_user).delete()
+    AdminRequest.objects.filter(username=_acc_user).delete()
+    _cache.clear()
+
+    client.login(username=user.username, password='smoketest-pass-123')
+    r = client.post('/dashboard/admins/', {
+        'action': 'create', 'username': _acc_user, 'email': _acc_addr,
+        'password': _admin_pass, 'password_confirm': _admin_pass})
+    _areq = AdminRequest.objects.filter(username=_acc_user).first()
+    _check('a request carrying an address is accepted', r.status_code == 302)
+    _check('the address is stored on the request',
+           _areq is not None and _areq.email == _acc_addr)
+    if _areq:
+        track(_areq)
+
+    r = client.post(f'/dashboard/admins/{_areq.pk}/accept/')
+    _check('accepting redirects back to the queue', r.status_code == 302)
+    _acc = User.objects.filter(username=_acc_user).first()
+    _check('the created account carries the address',
+           _acc is not None and _acc.email == _acc_addr)
+    if _acc:
+        track(_acc)
+    _check('a fresh account starts with the requirement unmet',
+           _areq is not None
+           and AdminRequest.objects.get(pk=_areq.pk).mfa_satisfied is False)
+
+    client.logout()
+    _cache.clear()
+
 finally:
     # ---------------------------------------------------------- cleanup
     for obj in reversed(CREATED):
@@ -990,6 +1272,12 @@ finally:
     # The 2FA probe account's enrolment row, in case a check failed before
     # it could be tracked (a leftover row would poison the next run).
     TwoFactor.objects.filter(username='__smoke_2fa_user__').delete()
+    # Same for the enrolment-gate probe accounts: the gate section enrols
+    # them for real, and their TwoFactor rows are created by the view rather
+    # than by the test, so nothing tracks them.
+    TwoFactor.objects.filter(
+        username__in=['__smoke_gated_admin__',
+                      '__smoke_heal_admin__']).delete()
 
 print('\n' + '=' * 62)
 print(f'PASSED: {passed}   FAILED: {len(failures)}')

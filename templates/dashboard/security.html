@@ -15,6 +15,41 @@
     <div class="dash-alert dash-alert--error" role="alert">{{ error }}</div>
     {% endif %}
 
+    {% if email_notice %}
+    <div class="dash-alert dash-alert--ok" role="status">{{ email_notice }}</div>
+    {% endif %}
+
+    <div class="dash-section">
+        <div class="dash-section__head">
+            <h2 class="dash-section__title">Sign-in email</h2>
+        </div>
+        <p class="dash-empty" style="margin:0 0 16px">
+            This is the address you type on the sign-in screen. Your username
+            keeps working as a fallback, so you can never be locked out by a
+            change here.
+            {% if signin_email %}
+            <br>Currently signing in as <strong>{{ signin_email }}</strong>.
+            {% else %}
+            <br>No address set yet &mdash; you are signing in with your
+            username.
+            {% endif %}
+        </p>
+
+        <form method="POST" action="{% url 'dashboard_set_email' %}" class="dash-form">
+            {% csrf_token %}
+            <div class="dash-field">
+                <label for="id_email">Email address</label>
+                {{ form.email }}
+                {% if form.email.errors %}
+                <span class="dash-field-error">{{ form.email.errors.0 }}</span>
+                {% endif %}
+            </div>
+            <div class="dash-form-actions">
+                <button type="submit" class="btn btn--primary">Save address</button>
+            </div>
+        </form>
+    </div>
+
     {% if enabled %}
     <div class="two-factor-status two-factor-status--on">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>

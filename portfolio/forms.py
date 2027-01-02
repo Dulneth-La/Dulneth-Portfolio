@@ -70,6 +70,21 @@ class AdminRequestForm(forms.Form):
             'spellcheck': 'false',
         }),
     )
+    # Optional on purpose. The address is the identifier the new administrator
+    # will sign in with, but leaving it blank must not break anything: the
+    # username keeps working as a fallback and the address can be filled in
+    # later from Dashboard -> Security. Declared before the password boxes so
+    # the queue form reads username, address, password -- not the reverse.
+    email = forms.EmailField(
+        required=False,
+        widget=forms.EmailInput(attrs={
+            'class': 'dash-input',
+            'placeholder': 'sign-in email (optional)',
+            'autocomplete': 'off',
+            'autocapitalize': 'none',
+            'spellcheck': 'false',
+        }),
+    )
     # strip=False matters: CharField strips whitespace by default, which would
     # silently change a password the requester typed with a leading space.
     password = forms.CharField(
@@ -109,6 +124,29 @@ class AdminRequestForm(forms.Form):
 
         return username
 
+    def clean_email(self):
+        email = (self.cleaned_data.get('email') or '').strip().lower()
+        if not email:
+            return ''
+
+        # Two accounts must never share one address: the sign-in backend looks
+        # an account up by email first, and an ambiguous match has to be
+        # refused rather than guessed (see portfolio/backends.py). Compared
+        # with `exact` after lower-casing, never `iexact` -- on MongoDB
+        # `iexact` compiles to an unescaped regex, so a "." would match any
+        # character.
+        if get_user_model().objects.filter(email__exact=email).exists():
+            raise forms.ValidationError(
+                'That email already belongs to an account.')
+
+        if AdminRequest.objects.filter(
+            email__exact=email, status=AdminRequest.PENDING
+        ).exists():
+            raise forms.ValidationError(
+                'A request for that email is already waiting for a decision.')
+
+        return email
+
     def clean(self):
         cleaned = super().clean()
         username = cleaned.get('username')
@@ -122,7 +160,56 @@ class AdminRequestForm(forms.Form):
             # Run the site's own AUTH_PASSWORD_VALIDATORS against a throwaway
             # user so the similarity check can see the chosen username: a
             # password that is just the username spelled out has to be refused
-            # here, not the first time the new administrator signs in.
-            validate_password(password, user=get_user_model()(username=username))
+            # here, not the first time the new administrator signs in. The email
+            # is passed too, so a password that is just the address spelled out
+            # is refused for the same reason.
+            validate_password(password, user=get_user_model()(
+                username=username, email=cleaned.get('email') or ''))
 
         return cleaned
+
+
+class EmailChangeForm(forms.Form):
+    """Change the address used to sign in.
+
+    Handed the signed-in user so the check can exclude their own account --
+    otherwise saving the address you already have would be reported as a
+    collision with somebody else. The exclusion is a Python-side loop rather
+    than ``exclude(pk=...)`` because MongoDB's ``exclude()`` on a null or
+    newly-assigned key is fiddly and this list is at most a handful of rows.
+    """
+
+    email = forms.EmailField(
+        widget=forms.EmailInput(attrs={
+            'class': 'dash-input',
+            'placeholder': 'you@example.com',
+            'autocomplete': 'off',
+            'autocapitalize': 'none',
+            'spellcheck': 'false',
+        }),
+    )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
+    def clean_email(self):
+        email = (self.cleaned_data.get('email') or '').strip().lower()
+        if not email:
+            raise forms.ValidationError('Enter an email address.')
+
+        for other in get_user_model().objects.all():
+            # `exact` after lower-casing, never `iexact`: on MongoDB `iexact`
+            # becomes an unescaped regex, so a "." would match anything.
+            if other.email and other.email.lower() == email:
+                if self.user is not None and other.pk == self.user.pk:
+                    continue
+                raise forms.ValidationError(
+                    'That email already belongs to an account.')
+
+        for request in AdminRequest.objects.filter(
+                email__exact=email, status=AdminRequest.PENDING):
+            raise forms.ValidationError(
+                'A request for that email is already waiting for a decision.')
+
+        return email

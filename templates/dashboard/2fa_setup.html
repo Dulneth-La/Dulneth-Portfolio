@@ -10,6 +10,15 @@
 
 <div class="enrol">
 
+    {% if forced %}
+    <div class="dash-alert dash-alert--warn" role="alert">
+        <strong>This is required before the dashboard opens.</strong>
+        Your account was created with a password only. Scan the code below and
+        confirm one 6-digit code &mdash; about thirty seconds &mdash; and the
+        rest of the dashboard unlocks.
+    </div>
+    {% endif %}
+
     <p class="enrol__lede">
         // two steps, about thirty seconds &mdash; your password stops being
         enough on its own once this is on.

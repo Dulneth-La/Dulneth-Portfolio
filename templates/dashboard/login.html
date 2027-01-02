@@ -39,9 +39,12 @@
             {% csrf_token %}
 
             <div class="dash-field">
-                <label for="username">Username</label>
-                <input type="text" id="username" name="username" class="dash-input"
-                       placeholder="Enter username" required autocomplete="username" autofocus>
+                {# type="text", not "email": the username fallback has to keep #}
+                {# working, and a browser-side email check would reject it. #}
+                <label for="email">Email</label>
+                <input type="text" id="email" name="email" class="dash-input"
+                       placeholder="you@example.com" required autocomplete="username"
+                       inputmode="email" autocapitalize="none" spellcheck="false" autofocus>
             </div>
 
             <div class="dash-field">

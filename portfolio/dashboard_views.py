@@ -6,8 +6,11 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.http import Http404
 from django.utils import timezone
+from functools import wraps
 from .models import Project, BlogPost, ContactMessage, TwoFactor, AdminRequest
-from .forms import ProjectForm, BlogPostForm, AdminRequestForm
+from .forms import (
+    ProjectForm, BlogPostForm, AdminRequestForm, EmailChangeForm,
+)
 from . import throttle, twofactor
 
 
@@ -36,7 +39,12 @@ def dashboard_login(request):
     throttled_for = None
 
     if request.method == 'POST':
-        username = (request.POST.get('username') or '').strip()
+        # The field is named `email` because that is what the form asks for,
+        # but the value is an *identifier*: it may also be a username. That
+        # fallback is permanent, not a migration leftover -- there is no
+        # password-reset flow on this site, so an identifier the owner might
+        # forget must never be the only way in.
+        identifier = (request.POST.get('email') or '').strip()
         password = request.POST.get('password') or ''
 
         # Two counters, both must be defeated to brute-force the account:
@@ -59,25 +67,29 @@ def dashboard_login(request):
         # guessing stays limited even then.
         ip = throttle.client_ip(request)
 
+        # Lower-cased so "Owner@Gmail.com" and "owner@gmail.com" share one
+        # bucket -- otherwise casing would double the number of guesses.
+        key = identifier.lower()
+
         try:
             if ip is not None:
                 throttle.attempt('login_ip', ip, ip_limit, ip_window)
-            if username:
-                throttle.attempt('login_user', username.lower(), user_limit, user_window)
+            if identifier:
+                throttle.attempt('login_user', key, user_limit, user_window)
         except throttle.RateLimitExceeded as exc:
             throttled_for = exc.retry_after
             error = (
                 f'Too many attempts. Try again in {exc.retry_after} seconds.'
             )
         else:
-            user = authenticate(request, username=username, password=password)
+            user = authenticate(request, username=identifier, password=password)
             if user is not None:
                 # A correct password ends the guessing -- clear both counters
                 # so the owner is not locked out by their own earlier typos.
                 if ip is not None:
                     throttle.reset('login_ip', ip, ip_window)
-                if username:
-                    throttle.reset('login_user', username.lower(), user_window)
+                if identifier:
+                    throttle.reset('login_user', key, user_window)
 
                 # Second factor. The password is correct, but the account has
                 # TOTP enabled, so login() is deliberately NOT called yet:
@@ -93,7 +105,10 @@ def dashboard_login(request):
 
                 login(request, user)
                 return redirect('dashboard_index')
-            error = 'Invalid username or password.'
+            # One message for every failure -- unknown address, wrong password
+            # and disabled account all read the same, so the form cannot be
+            # used to discover which addresses exist.
+            error = 'Invalid email or password.'
 
     return render(request, 'dashboard/login.html', {
         'error': error,
@@ -107,6 +122,60 @@ def dashboard_logout(request):
     return redirect('dashboard_login')
 
 
+# ---- Enforced two-factor enrolment ----------------------------------------
+#
+# A password alone must never be enough to reach the management views. The
+# flag lives on AdminRequest rather than being derived from TwoFactor so that
+# an owner who enrols and later disables 2FA is not re-locked out of their own
+# dashboard -- once somebody has proved they *can* enrol, the requirement is
+# spent.
+
+def _accepted_request(user):
+    """The AdminRequest row behind this account, if it created one."""
+    return AdminRequest.objects.filter(
+        username=user.username, status=AdminRequest.ACCEPTED
+    ).first()
+
+
+def _must_enrol_2fa(user):
+    """True when this account has never proved it can produce a second factor.
+
+    Three cases say "no":
+
+    * no accepted AdminRequest -- the account predates the queue (the owner),
+      so nothing is known about how it was created and it must not be locked;
+    * ``mfa_satisfied`` -- it has enrolled at least once already;
+    * a TwoFactor row is already enabled -- the state the flag stands in for.
+
+    The last check is a safety net for rows written before the flag existed.
+    """
+    if not user.is_authenticated:
+        return False
+    record = _accepted_request(user)
+    if record is None or record.mfa_satisfied:
+        return False
+    return not TwoFactor.objects.filter(
+        username=user.username, enabled=True
+    ).exists()
+
+
+def enrolment_required(view):
+    """``login_required`` plus the enrolment gate.
+
+    Redirects to setup instead of 403 so the new administrator sees *why* they
+    are being moved, and so the way forward is always one click away.
+    """
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return login_required(view)(request, *args, **kwargs)
+        if _must_enrol_2fa(request.user):
+            request.session['_2fa_forced'] = True
+            return redirect('dashboard_2fa_setup')
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
 # ---- Two-factor authentication -------------------------------------------
 #
 # Four views, in the order they are hit:
@@ -118,14 +187,29 @@ def dashboard_logout(request):
 #   security  authenticated  -- status page, one-time backup codes, disable
 #   disable   authenticated  -- POST only, and still needs a valid code
 
-def _security_context(request, error=None):
+def _security_context(request, error=None, form=None):
     """Context for dashboard/security.html, popping any one-time material."""
     record = TwoFactor.objects.filter(
         username=request.user.username, enabled=True
     ).first()
+
+    # Self-heal. An account that already has a working second factor has, by
+    # definition, satisfied the enrolment requirement -- so write the flag down
+    # rather than leaving the gate to depend on a row it may not know about.
+    if record is not None:
+        row = _accepted_request(request.user)
+        if row is not None and not row.mfa_satisfied:
+            row.mfa_satisfied = True
+            row.save(update_fields=['mfa_satisfied'])
+
     return {
         'enabled': record is not None,
         'error': error,
+        'form': form or EmailChangeForm(user=request.user),
+        # The address the sign-in form accepts. Blank means "not set yet", in
+        # which case the username still works as the identifier.
+        'signin_email': request.user.email,
+        'email_notice': request.session.pop('_email_notice', None),
         # Shown exactly once, on the first render after enrolment. Popping
         # (rather than reading) means a refresh cannot show them again.
         'backup_codes': request.session.pop('_2fa_backup_codes', None),
@@ -136,6 +220,43 @@ def _security_context(request, error=None):
 @login_required
 def dashboard_security(request):
     return render(request, 'dashboard/security.html', _security_context(request))
+
+
+@login_required
+def dashboard_set_email(request):
+    """Change the address used to sign in.
+
+    Deliberately on the security page and deliberately not part of sign-in:
+    changing an identifier should require a session that has already proved
+    both factors, and it must never be reachable from the anonymous side.
+    """
+    if request.method != 'POST':
+        return redirect('dashboard_security')
+
+    limit, window = throttle.configured('email_change', 10, 600)
+    try:
+        throttle.attempt(
+            'email_change', request.user.username.lower(), limit, window)
+    except throttle.RateLimitExceeded as exc:
+        return render(request, 'dashboard/security.html', _security_context(
+            request,
+            error=(f'Too many changes. Try again in {exc.retry_after} '
+                   'seconds.'),
+        ))
+
+    form = EmailChangeForm(request.POST, user=request.user)
+    if form.is_valid():
+        request.user.email = form.cleaned_data['email']
+        # update_fields keeps this to a single-column write, so it cannot
+        # accidentally persist a half-edited password or staff flag.
+        request.user.save(update_fields=['email'])
+        throttle.reset('email_change', request.user.username.lower(), window)
+        request.session['_email_notice'] = (
+            f'Sign-in email set to {request.user.email}.')
+        return redirect('dashboard_security')
+
+    return render(request, 'dashboard/security.html',
+                  _security_context(request, form=form))
 
 
 @login_required
@@ -173,7 +294,17 @@ def dashboard_2fa_setup(request):
                     enabled=True, backup_codes=storage,
                 )
             request.session.pop('_2fa_setup_secret', None)
+            request.session.pop('_2fa_forced', None)
             request.session['_2fa_backup_codes'] = plaintext
+
+            # The requirement is now spent. Recording it here (rather than
+            # reading TwoFactor forever) is what lets this administrator
+            # disable 2FA later without being bounced back to setup.
+            row = _accepted_request(request.user)
+            if row is not None and not row.mfa_satisfied:
+                row.mfa_satisfied = True
+                row.save(update_fields=['mfa_satisfied'])
+
             return redirect('dashboard_security')
     elif not secret:
         secret = twofactor.new_secret()
@@ -183,6 +314,9 @@ def dashboard_2fa_setup(request):
         'secret': secret,
         'qr_svg': twofactor.qr_svg(twofactor.otpauth_uri(secret, username)),
         'error': error,
+        # True when the enrolment gate sent them here, so the page can say so
+        # instead of looking like an optional extra.
+        'forced': request.session.get('_2fa_forced', False),
     })
 
 
@@ -298,7 +432,7 @@ def dashboard_2fa_disable(request):
     return redirect('dashboard_security')
 
 
-@login_required
+@enrolment_required
 def dashboard_index(request):
     project_count = Project.objects.count()
     blog_count = BlogPost.objects.count()
@@ -320,7 +454,7 @@ def dashboard_index(request):
 
 # ---- Messages ----
 
-@login_required
+@enrolment_required
 def message_list(request):
     messages = ContactMessage.objects.order_by('-date_sent')
     return render(request, 'dashboard/message_list.html', {
@@ -329,7 +463,7 @@ def message_list(request):
     })
 
 
-@login_required
+@enrolment_required
 def message_toggle_read(request, pk):
     message = get_object_or_404(ContactMessage, pk=pk)
     if request.method == 'POST':
@@ -338,7 +472,7 @@ def message_toggle_read(request, pk):
     return redirect('dashboard_message_list')
 
 
-@login_required
+@enrolment_required
 def message_delete(request, pk):
     message = get_object_or_404(ContactMessage, pk=pk)
     if request.method == 'POST':
@@ -353,13 +487,13 @@ def message_delete(request, pk):
 
 # ---- Projects ----
 
-@login_required
+@enrolment_required
 def project_list(request):
     projects = Project.objects.all()
     return render(request, 'dashboard/project_list.html', {'projects': projects})
 
 
-@login_required
+@enrolment_required
 def project_create(request):
     if request.method == 'POST':
         form = ProjectForm(request.POST)
@@ -371,7 +505,7 @@ def project_create(request):
     return render(request, 'dashboard/project_form.html', {'form': form, 'action': 'New'})
 
 
-@login_required
+@enrolment_required
 def project_edit(request, pk):
     project = get_object_or_404(Project, pk=pk)
     if request.method == 'POST':
@@ -384,7 +518,7 @@ def project_edit(request, pk):
     return render(request, 'dashboard/project_form.html', {'form': form, 'action': 'Edit', 'project': project})
 
 
-@login_required
+@enrolment_required
 def project_delete(request, pk):
     project = get_object_or_404(Project, pk=pk)
     if request.method == 'POST':
@@ -395,13 +529,13 @@ def project_delete(request, pk):
 
 # ---- Blog ----
 
-@login_required
+@enrolment_required
 def blog_list(request):
     posts = BlogPost.objects.all()
     return render(request, 'dashboard/blog_list.html', {'posts': posts})
 
 
-@login_required
+@enrolment_required
 def blog_create(request):
     if request.method == 'POST':
         form = BlogPostForm(request.POST)
@@ -413,7 +547,7 @@ def blog_create(request):
     return render(request, 'dashboard/blog_form.html', {'form': form, 'action': 'New'})
 
 
-@login_required
+@enrolment_required
 def blog_edit(request, pk):
     post = get_object_or_404(BlogPost, pk=pk)
     if request.method == 'POST':
@@ -426,7 +560,7 @@ def blog_edit(request, pk):
     return render(request, 'dashboard/blog_form.html', {'form': form, 'action': 'Edit', 'post': post})
 
 
-@login_required
+@enrolment_required
 def blog_delete(request, pk):
     post = get_object_or_404(BlogPost, pk=pk)
     if request.method == 'POST':
@@ -486,7 +620,7 @@ def _admins_context(request, form=None, error=None, notice=None):
     })
 
 
-@login_required
+@enrolment_required
 def dashboard_admins(request):
     """GET: the queue. POST: submit a new request (``action=create``)."""
     if request.method != 'POST':
@@ -515,6 +649,7 @@ def dashboard_admins(request):
     username = form.cleaned_data['username']
     AdminRequest.objects.create(
         username=username,
+        email=form.cleaned_data['email'],
         # Hashed here, at the edge. The plaintext exists only inside this
         # one request and is never written to the session, the log or disk.
         password_hash=make_password(form.cleaned_data['password']),
@@ -527,12 +662,12 @@ def dashboard_admins(request):
     return redirect('dashboard_admins')
 
 
-@login_required
+@enrolment_required
 def dashboard_admin_accept(request, pk):
     return _decide_admin_request(request, pk, accept=True)
 
 
-@login_required
+@enrolment_required
 def dashboard_admin_reject(request, pk):
     return _decide_admin_request(request, pk, accept=False)
 
@@ -579,8 +714,19 @@ def _decide_admin_request(request, pk, accept):
             f'An account named {row.username} already exists, so this request '
             'cannot be accepted. Reject it and start again.'))
 
+    email = (row.email or '').strip().lower()
+    if email and User.objects.filter(email__exact=email).exists():
+        # The address was free when the request was submitted and is not
+        # now. Creating the account anyway would give two users one sign-in
+        # address, and the backend refuses an ambiguous match -- which would
+        # leave the new administrator unable to sign in at all.
+        return _admins_context(request, error=(
+            f'{email} now belongs to another account, so this request cannot '
+            'be accepted as written. Reject it and submit it again with a '
+            'different address.'))
+
     try:
-        user = User(username=row.username)
+        user = User(username=row.username, email=email)
         # ``password_hash`` already holds a salted make_password() digest, so
         # it is assigned straight to the field. set_password() would hash the
         # hash and lock the new administrator out for good.
@@ -598,11 +744,16 @@ def _decide_admin_request(request, pk, accept):
     row.decided_by = request.user.username
     row.decided_at = timezone.now()
     row.password_hash = ''
+    # mfa_satisfied stays False on purpose: this is the flag that makes the
+    # new administrator enrol a second factor before the dashboard opens.
     row.save(update_fields=[
         'status', 'decided_by', 'decided_at', 'password_hash'])
 
+    signed_in_with = email or row.username
     request.session['_admins_notice'] = (
-        f'{row.username} is now an administrator and signs in with the '
-        'password chosen when this request was submitted.'
+        f'{row.username} is now an administrator and signs in with '
+        f'{signed_in_with} plus the password chosen when this request was '
+        'submitted. They must enrol two-factor authentication before the '
+        'dashboard will open for them.'
     )
     return redirect('dashboard_admins')
